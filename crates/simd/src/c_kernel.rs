@@ -39,3 +39,43 @@ pub unsafe fn gemv4(
         );
     }
 }
+
+
+/// Four tokens x four rows packed GEMV: `x` is `[4][cols]`, `out` is `[4][rows]`.
+///
+/// # Safety
+/// `packed` must be the packed layout for `rows*cols`, `x` 4*cols bytes, `scales` rows,
+/// `x_scales` 4, `out` 4*rows f32.
+#[cfg(all(target_arch = "wasm32", feature = "c-kernel"))]
+pub unsafe fn gemv4x4(
+    packed: &[i8],
+    x: &[i8],
+    x_scales: &[f32],
+    scales: &[f32],
+    out: &mut [f32],
+    rows: usize,
+    cols: usize,
+) {
+    unsafe extern "C" {
+        fn gleaph_gemv4x4(
+            packed: *const i8,
+            x: *const i8,
+            x_scales: *const f32,
+            scales: *const f32,
+            out: *mut f32,
+            rows: i32,
+            cols: i32,
+        );
+    }
+    unsafe {
+        gleaph_gemv4x4(
+            packed.as_ptr(),
+            x.as_ptr(),
+            x_scales.as_ptr(),
+            scales.as_ptr(),
+            out.as_mut_ptr(),
+            rows as i32,
+            cols as i32,
+        );
+    }
+}
