@@ -30,7 +30,8 @@ encoder + head) with Rust kernels at ~1.1 FLOP/instruction. The hand-written ker
 First milestones:
 
 1. Hand-written Wasm SIMD `gemv` for 2304x768 with pre-packed weights; benchmark against the
-   prototype's 2.43M (single token) / 2.07M (two-token) numbers.
+   prototype's 2.43M (single token) / 2.07M (two-token) numbers. First measured value in this
+   repo: 2.38M instructions (`crates/simd`, `canbench bench_gemv_2304x768`).
 2. Pack format v1 with per-row scales, aligned payload, sha256 manifest; loader tests.
 3. Correctness oracle: compare every kernel against a scalar reference on randomized inputs.
 4. Attention + norm primitives, then the full-model instruction ladder.

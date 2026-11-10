@@ -1,0 +1,51 @@
+//! canbench harness: packed INT8 GEMV at model20's projection shape.
+
+use std::hint::black_box;
+use std::sync::OnceLock;
+
+use canbench_rs::bench;
+
+use crate::PackedMatrix;
+
+struct Fixture {
+    values: Vec<i8>,
+    scales: Vec<f32>,
+    x: Vec<i8>,
+    out: Vec<f32>,
+}
+
+static FIXTURE: OnceLock<Fixture> = OnceLock::new();
+
+fn fixture() -> &'static Fixture {
+    FIXTURE.get_or_init(|| {
+        let rows = 2304usize;
+        let cols = 768usize;
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let values = (0..rows * cols).map(|_| ((next() % 251) as i32 - 125) as i8).collect();
+        let scales = (0..rows).map(|_| 0.01 + (next() % 100) as f32 / 10_000.0).collect();
+        let x = (0..cols).map(|_| ((next() % 251) as i32 - 125) as i8).collect();
+        Fixture { values, scales, x, out: vec![0.0; rows] }
+    })
+}
+
+#[bench(raw)]
+fn bench_gemv_2304x768() -> canbench_rs::BenchResult {
+    let fixture = black_box(fixture());
+    let matrix = PackedMatrix {
+        values: &fixture.values,
+        scales: &fixture.scales,
+        rows: 2304,
+        cols: 768,
+    };
+    let mut out = black_box(fixture.out.clone());
+    canbench_rs::bench_fn(move || {
+        crate::gemv::gemv(&matrix, &fixture.x, 0.5, &mut out);
+        black_box(out.first().copied());
+    })
+}

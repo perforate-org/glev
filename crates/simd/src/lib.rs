@@ -1,3 +1,4 @@
+#![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
 //! Wasm SIMD kernels for on-chain inference.
 //!
 //! Roadmap: hand-written `gemv`/`gemm` tiles with pre-packed INT8 weights, then attention and
@@ -6,6 +7,9 @@
 
 pub mod gemv;
 pub mod reference;
+
+#[cfg(feature = "canbench")]
+mod bench;
 
 /// Packed INT8 matrix layout produced by `gleaph-kernels-pack`.
 pub struct PackedMatrix<'a> {
