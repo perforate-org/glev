@@ -49,3 +49,5 @@ fn bench_gemv_2304x768() -> canbench_rs::BenchResult {
         black_box(out.first().copied());
     })
 }
+
+
