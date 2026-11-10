@@ -191,8 +191,10 @@ pub fn parse(bytes: &[u8]) -> Result<Pack, String> {
             .get(scale_start..scale_start + entry.scale_len)
             .ok_or("tensor scales out of bounds")?;
         let scales = scale_bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk))
             .collect();
         if sha256(&data, scale_bytes) != entry.digest {
             return Err(format!("checksum mismatch for {}", entry.name));

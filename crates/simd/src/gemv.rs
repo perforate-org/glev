@@ -12,8 +12,8 @@ pub fn gemv(matrix: &PackedMatrix<'_>, x_i8: &[i8], x_scale: f32, out: &mut [f32
     }
     #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
     {
-        let mut x: Vec<f32> = x_i8.iter().map(|v| f32::from(*v) * x_scale).collect();
-        reference::gemv(matrix, &mut x, out);
+        let x: Vec<f32> = x_i8.iter().map(|v| f32::from(*v) * x_scale).collect();
+        reference::gemv(matrix, &x, out);
     }
 }
 
