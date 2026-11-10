@@ -1,10 +1,12 @@
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
+#![cfg_attr(all(target_arch = "wasm32", feature = "asm-spike"), feature(asm_experimental_arch))]
 //! Wasm SIMD kernels for on-chain inference.
 //!
 //! Roadmap: hand-written `gemv`/`gemm` tiles with pre-packed INT8 weights, then attention and
 //! norm primitives. Every kernel must have a scalar reference implementation and a canbench
 //! instruction measurement on `wasm32 +simd128`.
 
+pub mod asm_spike;
 pub mod gemv;
 pub mod reference;
 

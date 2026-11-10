@@ -9,6 +9,8 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
+# Nightly-only Wasm inline-assembly spike; not part of the default build.
+asm-spike = []
 canbench = ["dep:canbench-rs", "dep:ic-cdk", "dep:candid"]
 
 [dependencies]
