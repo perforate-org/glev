@@ -104,3 +104,32 @@ fn bench_c_gemv4x4_2304x768() -> canbench_rs::BenchResult {
         black_box(out[0]);
     })
 }
+
+
+#[cfg(all(target_arch = "wasm32", feature = "c-kernel"))]
+#[bench(raw)]
+fn bench_c_gemv8x4_2304x768() -> canbench_rs::BenchResult {
+    let fixture = black_box(fixture());
+    let rows = 2304usize;
+    let cols = 768usize;
+    let chunks = cols / 16;
+    let mut packed = vec![0i8; rows * cols];
+    for row in 0..rows {
+        for col in 0..cols {
+            let offset = ((row / 4 * chunks + col / 16) * 4 + row % 4) * 16 + col % 16;
+            packed[offset] = fixture.values[row * cols + col];
+        }
+    }
+    let mut x = vec![0i8; 8 * cols];
+    for t in 0..8 {
+        x[t * cols..(t + 1) * cols].copy_from_slice(&fixture.x);
+    }
+    let x_scales = black_box(vec![0.5f32; 8]);
+    let mut out = vec![0f32; 8 * rows];
+    canbench_rs::bench_fn(move || {
+        unsafe {
+            crate::c_kernel::gemv8x4(&packed, &x, &x_scales, &fixture.scales, &mut out, rows, cols);
+        }
+        black_box(out[0]);
+    })
+}
