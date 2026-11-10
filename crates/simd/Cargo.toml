@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 default = []
 # Nightly-only Wasm inline-assembly spike; not part of the default build.
 asm-spike = []
+# Clang-built Wasm SIMD kernels (wasm32 only).
+c-kernel = []
 canbench = ["dep:canbench-rs", "dep:ic-cdk", "dep:candid"]
 
 [dependencies]

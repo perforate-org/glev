@@ -1,0 +1,41 @@
+//! Clang-built Wasm SIMD kernel (see `c/gemv4.c` and `build.rs`).
+#![allow(unsafe_code)]
+
+/// Packed INT8 GEMV: `packed[block][chunk][row_in_block][16]`, four rows per pass.
+///
+/// # Safety
+/// `packed` must hold `rows * cols` bytes in the packed layout, `x` must hold `cols` bytes,
+/// `scales` must hold `rows` f32, and `out` must hold `rows` f32.
+#[cfg(all(target_arch = "wasm32", feature = "c-kernel"))]
+pub unsafe fn gemv4(
+    packed: &[i8],
+    x: &[i8],
+    scales: &[f32],
+    out: &mut [f32],
+    rows: usize,
+    cols: usize,
+    x_scale: f32,
+) {
+    unsafe extern "C" {
+        fn gleaph_gemv4(
+            packed: *const i8,
+            x: *const i8,
+            scales: *const f32,
+            out: *mut f32,
+            rows: i32,
+            cols: i32,
+            x_scale: f32,
+        );
+    }
+    unsafe {
+        gleaph_gemv4(
+            packed.as_ptr(),
+            x.as_ptr(),
+            scales.as_ptr(),
+            out.as_mut_ptr(),
+            rows as i32,
+            cols as i32,
+            x_scale,
+        );
+    }
+}

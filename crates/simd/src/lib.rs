@@ -7,6 +7,7 @@
 //! instruction measurement on `wasm32 +simd128`.
 
 pub mod asm_spike;
+pub mod c_kernel;
 pub mod gemv;
 pub mod reference;
 
