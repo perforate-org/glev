@@ -38,3 +38,9 @@ shape applies; attention in the head stays per token.
 
 The pack layout and the 4x4 call shape are kernel contracts. The runtime should depend on this
 project rather than re-implementing the layout, so the layout has one owner.
+
+## Status (2026-11-10)
+
+Integrated and measured in the runtime: 22.01B -> 20.00B (MLP tiles) -> 18.14B (QKV + Wo tiles)
+-> 17.37B (head tiles), with end-to-end gate decisions unchanged. The Clang archive is linked from
+consumer build scripts because `links` metadata did not propagate through the wasm rlib dependency.

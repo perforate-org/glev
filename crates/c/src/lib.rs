@@ -16,6 +16,7 @@ pub unsafe fn gemv4(
     cols: usize,
     x_scale: f32,
 ) {
+    #[link(name = "gleaphgemv", kind = "static")]
     unsafe extern "C" {
         fn gleaph_gemv4(
             packed: *const i8,
@@ -27,7 +28,17 @@ pub unsafe fn gemv4(
             x_scale: f32,
         );
     }
-    unsafe { gleaph_gemv4(packed.as_ptr(), x.as_ptr(), scales.as_ptr(), out.as_mut_ptr(), rows as i32, cols as i32, x_scale) }
+    unsafe {
+        gleaph_gemv4(
+            packed.as_ptr(),
+            x.as_ptr(),
+            scales.as_ptr(),
+            out.as_mut_ptr(),
+            rows as i32,
+            cols as i32,
+            x_scale,
+        )
+    }
 }
 
 /// Four tokens x four rows packed GEMV: `x` is `[4][cols]`, `out` is `[4][rows]`.
@@ -44,6 +55,7 @@ pub unsafe fn gemv4x4(
     rows: usize,
     cols: usize,
 ) {
+    #[link(name = "gleaphgemv", kind = "static")]
     unsafe extern "C" {
         fn gleaph_gemv4x4(
             packed: *const i8,

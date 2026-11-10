@@ -40,7 +40,6 @@ pub unsafe fn gemv4(
     }
 }
 
-
 /// Four tokens x four rows packed GEMV: `x` is `[4][cols]`, `out` is `[4][rows]`.
 ///
 /// # Safety
@@ -79,7 +78,6 @@ pub unsafe fn gemv4x4(
         );
     }
 }
-
 
 /// Eight tokens x four rows packed GEMV: `x` is `[8][cols]`, `out` is `[8][rows]`.
 ///

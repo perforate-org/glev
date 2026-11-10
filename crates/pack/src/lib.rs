@@ -65,9 +65,18 @@ fn sha256(payload: &[u8], scales: &[u8]) -> [u8; 32] {
 pub fn build(config: &[u8], tensors: Vec<(String, Tensor)>) -> Vec<u8> {
     let mut entries = vec![Entry {
         name: "__config__".into(),
-        tensor: Tensor { dtype: DTYPE_BYTES, shape: vec![config.len()], data: config.to_vec(), scales: Vec::new() },
+        tensor: Tensor {
+            dtype: DTYPE_BYTES,
+            shape: vec![config.len()],
+            data: config.to_vec(),
+            scales: Vec::new(),
+        },
     }];
-    entries.extend(tensors.into_iter().map(|(name, tensor)| Entry { name, tensor }));
+    entries.extend(
+        tensors
+            .into_iter()
+            .map(|(name, tensor)| Entry { name, tensor }),
+    );
 
     let mut header = Vec::new();
     header.extend_from_slice(MAGIC);
@@ -86,7 +95,11 @@ pub fn build(config: &[u8], tensors: Vec<(String, Tensor)>) -> Vec<u8> {
             payload.push(0);
         }
         let scale_offset = payload.len();
-        let scales = tensor.scales.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>();
+        let scales = tensor
+            .scales
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect::<Vec<u8>>();
         payload.extend_from_slice(&scales);
         let name = entry.name.as_bytes();
         table.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -154,7 +167,16 @@ pub fn parse(bytes: &[u8]) -> Result<Pack, String> {
         let scale_offset = u64::from_le_bytes(read(bytes, &mut at)?) as usize;
         let scale_len = u64::from_le_bytes(read(bytes, &mut at)?) as usize;
         let digest = read::<32>(bytes, &mut at)?;
-        entries.push(RawEntry { name, dtype, shape, data_offset, data_len, scale_offset, scale_len, digest });
+        entries.push(RawEntry {
+            name,
+            dtype,
+            shape,
+            data_offset,
+            data_len,
+            scale_offset,
+            scale_len,
+            digest,
+        });
     }
     let payload_start = at;
     let mut tensors = HashMap::new();
@@ -177,7 +199,12 @@ pub fn parse(bytes: &[u8]) -> Result<Pack, String> {
         }
         tensors.insert(
             entry.name,
-            Tensor { dtype: entry.dtype, shape: entry.shape, data, scales },
+            Tensor {
+                dtype: entry.dtype,
+                shape: entry.shape,
+                data,
+                scales,
+            },
         );
     }
     Ok(Pack { tensors })
@@ -193,13 +220,20 @@ mod tests {
         let int8 = Tensor {
             dtype: DTYPE_INT8,
             shape: vec![2, 3],
-            data: vec![1, -2, 3, 4, -5, 6].into_iter().map(|v| v as i8 as u8).collect(),
+            data: vec![1, -2, 3, 4, -5, 6]
+                .into_iter()
+                .map(|v| v as i8 as u8)
+                .collect(),
             scales: vec![0.5, 0.25],
         };
         let f32 = Tensor {
             dtype: DTYPE_F32,
             shape: vec![2],
-            data: 1.5f32.to_le_bytes().into_iter().chain(2.5f32.to_le_bytes()).collect(),
+            data: 1.5f32
+                .to_le_bytes()
+                .into_iter()
+                .chain(2.5f32.to_le_bytes())
+                .collect(),
             scales: vec![],
         };
         let bytes = build(&config, vec![("w".into(), int8), ("n".into(), f32)]);
@@ -211,7 +245,10 @@ mod tests {
         let mut corrupted = bytes.clone();
         let last = corrupted.len() - 1;
         corrupted[last] ^= 1;
-        assert!(parse(&corrupted).is_err(), "corruption must fail the checksum");
+        assert!(
+            parse(&corrupted).is_err(),
+            "corruption must fail the checksum"
+        );
     }
 }
 

@@ -14,7 +14,14 @@ fn main() {
     let object = out_dir.join("gemv4.o");
     let clang = std::env::var("CLANG").unwrap_or_else(|_| "clang".into());
     let status = Command::new(&clang)
-        .args(["--target=wasm32", "-msimd128", "-O3", "-c", "../simd/c/gemv4.c", "-o"])
+        .args([
+            "--target=wasm32",
+            "-msimd128",
+            "-O3",
+            "-c",
+            "../simd/c/gemv4.c",
+            "-o",
+        ])
         .arg(&object)
         .status()
         .expect("failed to run clang");

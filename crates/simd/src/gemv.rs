@@ -120,8 +120,12 @@ mod tiled_tests {
             state ^= state << 17;
             state
         };
-        let values: Vec<i8> = (0..rows * cols).map(|_| ((next() % 251) as i32 - 125) as i8).collect();
-        let scales: Vec<f32> = (0..rows).map(|_| 0.01 + (next() % 100) as f32 / 10_000.0).collect();
+        let values: Vec<i8> = (0..rows * cols)
+            .map(|_| ((next() % 251) as i32 - 125) as i8)
+            .collect();
+        let scales: Vec<f32> = (0..rows)
+            .map(|_| 0.01 + (next() % 100) as f32 / 10_000.0)
+            .collect();
         let packed = gleaph_kernels_pack::pack_rows_4(&values, rows, cols);
         let mut x = vec![0i8; 4 * cols];
         for token in 0..4 {
@@ -132,10 +136,20 @@ mod tiled_tests {
         let x_scales = vec![0.5f32; 4];
         let mut tiled = vec![0f32; 4 * rows];
         gemv4_tiled_reference(&packed, &scales, &x, &x_scales, &mut tiled, rows, cols);
-        let matrix = PackedMatrix { values: &values, scales: &scales, rows, cols };
+        let matrix = PackedMatrix {
+            values: &values,
+            scales: &scales,
+            rows,
+            cols,
+        };
         for token in 0..4 {
             let mut single = vec![0f32; rows];
-            gemv(&matrix, &x[token * cols..(token + 1) * cols], x_scales[token], &mut single);
+            gemv(
+                &matrix,
+                &x[token * cols..(token + 1) * cols],
+                x_scales[token],
+                &mut single,
+            );
             for row in 0..rows {
                 assert!(
                     (tiled[token * rows + row] - single[row]).abs() < 1e-3,

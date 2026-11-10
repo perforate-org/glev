@@ -1,5 +1,8 @@
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
-#![cfg_attr(all(target_arch = "wasm32", feature = "asm-spike"), feature(asm_experimental_arch))]
+#![cfg_attr(
+    all(target_arch = "wasm32", feature = "asm-spike"),
+    feature(asm_experimental_arch)
+)]
 //! Wasm SIMD kernels for on-chain inference.
 //!
 //! Roadmap: hand-written `gemv`/`gemm` tiles with pre-packed INT8 weights, then attention and
@@ -24,7 +27,6 @@ pub struct PackedMatrix<'a> {
     pub cols: usize,
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -37,8 +39,12 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let values = (0..rows * cols).map(|_| ((next() % 251) as i32 - 125) as i8).collect();
-        let scales = (0..rows).map(|_| 0.01 + (next() % 100) as f32 / 10_000.0).collect();
+        let values = (0..rows * cols)
+            .map(|_| ((next() % 251) as i32 - 125) as i8)
+            .collect();
+        let scales = (0..rows)
+            .map(|_| 0.01 + (next() % 100) as f32 / 10_000.0)
+            .collect();
         (values, scales)
     }
 
@@ -47,8 +53,15 @@ mod tests {
         let rows = 37; // deliberately not a multiple of 4 (tail path)
         let cols = 64;
         let (values, scales) = deterministic(rows, cols);
-        let matrix = PackedMatrix { values: &values, scales: &scales, rows, cols };
-        let x: Vec<i8> = (0..cols).map(|i| (((i * 7 + 3) % 251) as i32 - 125) as i8).collect();
+        let matrix = PackedMatrix {
+            values: &values,
+            scales: &scales,
+            rows,
+            cols,
+        };
+        let x: Vec<i8> = (0..cols)
+            .map(|i| (((i * 7 + 3) % 251) as i32 - 125) as i8)
+            .collect();
         let mut scalar_out = vec![0.0; rows];
         {
             let x_f32: Vec<f32> = x.iter().map(|v| f32::from(*v)).collect();
