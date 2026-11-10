@@ -44,3 +44,19 @@ project rather than re-implementing the layout, so the layout has one owner.
 Integrated and measured in the runtime: 22.01B -> 20.00B (MLP tiles) -> 18.14B (QKV + Wo tiles)
 -> 17.37B (head tiles), with end-to-end gate decisions unchanged. The Clang archive is linked from
 consumer build scripts because `links` metadata did not propagate through the wasm rlib dependency.
+
+## Measured micro-optimisation attempts (2026-11-10)
+
+Benchmark shape: 2304x768 projection, four-token tile (`bench_c_gemv4x4_2304x768`).
+
+| Variant | Instructions | Delta |
+| --- | ---: | ---: |
+| current 4 tokens x 4 rows | **6.76M** | - |
+| activations pre-extended once per tile (`gemv4x4_pre`) | 6.76M | 0% |
+| cols==768 specialization + chunk unroll by 2 (`gemv4x4_k768`) | 9.92M | **+47%** (spills) |
+| 8 tokens x 4 rows | 2.47M/token | +46% vs 1.69M/token |
+
+The kernel is at the wasm v128 register-file ceiling: 16 accumulators fill the 16 registers, so
+wider tiles or unrolling spill to the stack and lose. Pre-extending activations does not help
+because the extends were already amortized over four rows. Remaining gains are model-level
+(FFN pruning/distillation) or algorithm-level (attention blocking), not inner-loop tuning.
