@@ -296,7 +296,7 @@ mod layout_tests {
         let packed = pack_rows_4(&values, rows, cols);
         assert_eq!(unpack_rows_4(&packed, rows, cols), values);
         // row 5, col 17 -> block 1, chunk 1, lane 1, within 1
-        let offset = ((5 / 4 * (cols / 16) + 17 / 16) * 4 + 5 % 4) * 16 + 17 % 16;
+        let offset = ((cols / 16 + 1) * 4 + 1) * 16 + 1;
         assert_eq!(packed[offset], values[5 * cols + 17]);
     }
 }
