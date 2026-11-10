@@ -35,3 +35,20 @@ First milestones:
 2. Pack format v1 with per-row scales, aligned payload, sha256 manifest; loader tests.
 3. Correctness oracle: compare every kernel against a scalar reference on randomized inputs.
 4. Attention + norm primitives, then the full-model instruction ladder.
+
+## Kernel results (2026-11-10)
+
+| Kernel | instr | per token |
+| --- | ---: | ---: |
+| Rust 4-row | 2.38M | 2.38M |
+| Clang C 4-row, 1 token | 2.35M | 2.35M |
+| **Clang C 4-row, 4 tokens** | **6.76M** | **1.69M** |
+| Clang C 4-row, 8 tokens | 19.79M | 2.47M (spills) |
+
+16 v128 accumulators (4 tokens x 4 rows) is the register ceiling; 8 tokens spills and regresses.
+
+Projected full-model effect (prototype measured 22.01B, token-at-a-time): the projection matmuls are
+about 1.1B of each 1.32B encoder layer. Applying the measured 1.69/2.35 = 0.72 factor to the matmul
+share gives ~0.79B per layer, i.e. ~14.2B encoder + a comparable head reduction, roughly **17-18B**
+total. Integrating the 4-token kernel into the model forward is the next step (QKV/MLP are
+token-independent; attention stays per token).
