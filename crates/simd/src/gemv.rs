@@ -78,3 +78,70 @@ mod wasm {
         }
     }
 }
+
+/// Scalar reference for the 4-token tiled GEMV over a packed 4-row layout. This is the oracle the
+/// C `gemv4x4` kernel will be checked against once a host build of the kernel exists.
+pub fn gemv4_tiled_reference(
+    packed: &[i8],
+    scales: &[f32],
+    x: &[i8],
+    x_scales: &[f32],
+    out: &mut [f32],
+    rows: usize,
+    cols: usize,
+) {
+    let chunks = cols / 16;
+    for token in 0..4 {
+        for row in 0..rows {
+            let block = row / 4;
+            let lane = row % 4;
+            let mut total = 0i32;
+            for col in 0..cols {
+                let offset = (block * chunks + col / 16) * 64 + lane * 16 + col % 16;
+                total += i32::from(packed[offset]) * i32::from(x[token * cols + col]);
+            }
+            out[token * rows + row] = total as f32 * scales[row] * x_scales[token];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tiled_tests {
+    use super::*;
+
+    #[test]
+    fn tiled_reference_matches_per_token_reference() {
+        let rows = 8;
+        let cols = 32;
+        let mut state = 0x1234_5678_9ABC_DEF0u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let values: Vec<i8> = (0..rows * cols).map(|_| ((next() % 251) as i32 - 125) as i8).collect();
+        let scales: Vec<f32> = (0..rows).map(|_| 0.01 + (next() % 100) as f32 / 10_000.0).collect();
+        let packed = gleaph_kernels_pack::pack_rows_4(&values, rows, cols);
+        let mut x = vec![0i8; 4 * cols];
+        for token in 0..4 {
+            for col in 0..cols {
+                x[token * cols + col] = ((next() % 251) as i32 - 125) as i8;
+            }
+        }
+        let x_scales = vec![0.5f32; 4];
+        let mut tiled = vec![0f32; 4 * rows];
+        gemv4_tiled_reference(&packed, &scales, &x, &x_scales, &mut tiled, rows, cols);
+        let matrix = PackedMatrix { values: &values, scales: &scales, rows, cols };
+        for token in 0..4 {
+            let mut single = vec![0f32; rows];
+            gemv(&matrix, &x[token * cols..(token + 1) * cols], x_scales[token], &mut single);
+            for row in 0..rows {
+                assert!(
+                    (tiled[token * rows + row] - single[row]).abs() < 1e-3,
+                    "token {token} row {row}"
+                );
+            }
+        }
+    }
+}

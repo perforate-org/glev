@@ -16,6 +16,7 @@ c-kernel = []
 canbench = ["dep:canbench-rs", "dep:ic-cdk", "dep:candid"]
 
 [dependencies]
+gleaph-kernels-pack = { path = "../pack" }
 canbench-rs = { workspace = true, optional = true }
 candid = { workspace = true, optional = true }
 ic-cdk = { workspace = true, optional = true }
