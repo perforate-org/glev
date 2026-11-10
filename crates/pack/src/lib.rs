@@ -214,3 +214,50 @@ mod tests {
         assert!(parse(&corrupted).is_err(), "corruption must fail the checksum");
     }
 }
+
+/// Packs row-major INT8 weights into the 4-row interleaved layout the kernels consume:
+/// `packed[((row/4)*chunks + col/16)*64 + (row%4)*16 + col%16]`.
+pub fn pack_rows_4(values: &[i8], rows: usize, cols: usize) -> Vec<i8> {
+    assert_eq!(values.len(), rows * cols, "weight size mismatch");
+    assert_eq!(rows % 4, 0, "rows must be a multiple of 4");
+    let chunks = cols / 16;
+    assert_eq!(cols % 16, 0, "cols must be a multiple of 16");
+    let mut packed = vec![0i8; rows * cols];
+    for row in 0..rows {
+        for col in 0..cols {
+            let offset = ((row / 4 * chunks + col / 16) * 4 + row % 4) * 16 + col % 16;
+            packed[offset] = values[row * cols + col];
+        }
+    }
+    packed
+}
+
+/// Inverse of [`pack_rows_4`] (used by the correctness oracle).
+pub fn unpack_rows_4(packed: &[i8], rows: usize, cols: usize) -> Vec<i8> {
+    let chunks = cols / 16;
+    let mut values = vec![0i8; rows * cols];
+    for row in 0..rows {
+        for col in 0..cols {
+            let offset = ((row / 4 * chunks + col / 16) * 4 + row % 4) * 16 + col % 16;
+            values[row * cols + col] = packed[offset];
+        }
+    }
+    values
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn row_packing_round_trips_and_matches_explicit_offsets() {
+        let rows = 8;
+        let cols = 32;
+        let values: Vec<i8> = (0..rows * cols).map(|i| (i as i32 - 128) as i8).collect();
+        let packed = pack_rows_4(&values, rows, cols);
+        assert_eq!(unpack_rows_4(&packed, rows, cols), values);
+        // row 5, col 17 -> block 1, chunk 1, lane 1, within 1
+        let offset = ((5 / 4 * (cols / 16) + 17 / 16) * 4 + 5 % 4) * 16 + 17 % 16;
+        assert_eq!(packed[offset], values[5 * cols + 17]);
+    }
+}
