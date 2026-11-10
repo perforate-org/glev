@@ -27,5 +27,16 @@ fn main() {
         .status()
         .expect("failed to run clang");
     assert!(status.success(), "clang failed to build the wasm kernel");
-    println!("cargo:rustc-link-arg={}", object.display());
+    // Static archive so downstream crates link the symbol too (a bare link-arg does not
+    // propagate through an rlib dependency).
+    let archive = out_dir.join("libgleaphgemv.a");
+    let status = Command::new("ar")
+        .arg("crs")
+        .arg(&archive)
+        .arg(&object)
+        .status()
+        .expect("failed to run ar");
+    assert!(status.success(), "ar failed to archive the wasm kernel");
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-lib=static=gleaphgemv");
 }

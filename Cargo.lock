@@ -254,6 +254,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gleaph-kernels-c"
+version = "0.1.0"
+
+[[package]]
 name = "gleaph-kernels-pack"
 version = "0.1.0"
 dependencies = [
