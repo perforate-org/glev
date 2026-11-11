@@ -1,5 +1,5 @@
 [package]
-name = "gleaph-kernels-pack"
+name = "glev-kernels-pack"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -17,7 +17,7 @@ pub mod reference;
 #[cfg(feature = "canbench")]
 mod bench;
 
-/// Packed INT8 matrix layout produced by `gleaph-kernels-pack`.
+/// Packed INT8 matrix layout produced by `glev-kernels-pack`.
 pub struct PackedMatrix<'a> {
     /// Row-major INT8 values, `rows * cols`.
     pub values: &'a [i8],

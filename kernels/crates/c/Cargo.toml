@@ -1,11 +1,11 @@
 [package]
-name = "gleaph-kernels-c"
+name = "glev-kernels-c"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 # `links` makes this crate's link directives visible to final artifacts of dependents, which is
 # what a plain rlib dependency cannot do (the C object was previously dropped at link time).
-links = "gleaph-kernels-c"
+links = "glev-kernels-c"
 build = "build.rs"
 
 [lib]

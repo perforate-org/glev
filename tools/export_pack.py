@@ -21,6 +21,10 @@ import hashlib, json, os, struct, sys
 from pathlib import Path
 import torch
 from safetensors.torch import load_file
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "laya-routing"))
+from slot_schema import TAG_NAMES  # noqa: E402
+from routing_schema import ROUTE_OPTIONS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 MODEL = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target/laya-routing/model20-distil14b"
@@ -29,7 +33,7 @@ HEAD_LAYERS = int(os.environ.get("HEAD_LAYERS", "2"))
 VOCAB_KEEP_FILE = os.environ.get("VOCAB_KEEP_FILE", "")
 MAGIC = b"LAYAPK01"
 VERSION = 1
-KEEP_F32_PREFIXES = ("scorer.", "act_head.", "temperature", "type_emb.")
+KEEP_F32_PREFIXES = ("scorer.", "act_head.", "temperature", "type_emb.", "slot_head.")
 
 def quantize_int4(t: torch.Tensor):
     """Per-row symmetric INT4 (i4 two's complement packed two per byte)."""
@@ -84,6 +88,20 @@ config = {
     "rope_theta": enc["rope_parameters"]["full_attention"]["rope_theta"],
     "vocab": (len(keep_ids) + 1) if keep_ids else enc["vocab_size"],
 }
+if "slot_head.weight" in tensors:
+    config["slot_tags"] = int(tensors["slot_head.weight"].shape[0])
+    config["slot_tag_names"] = list(TAG_NAMES)
+config["route_options"] = list(ROUTE_OPTIONS)
+config["window_tokens"] = int(os.environ.get("WINDOW_TOKENS", "20"))
+config["window_stride"] = int(os.environ.get("WINDOW_STRIDE", "10"))
+config["short_window_tokens"] = int(os.environ.get("SHORT_WINDOW_TOKENS", "32"))
+config["slot_top2_threshold"] = float(os.environ.get("SLOT_TOP2", "0.2"))
+tok_path = MODEL / "tokenizer" / "tokenizer.json"
+if tok_path.exists():
+    added = json.loads(tok_path.read_text()).get("added_tokens", [])
+    special = {entry["content"]: int(entry["id"]) for entry in added}
+    config["bos_token_id"] = special.get("<bos>", 2)
+    config["mask_token_id"] = special.get("<mask>", 4)
 config_bytes = json.dumps(config).encode()
 add("__config__", config_bytes, 2, (len(config_bytes),))
 quantized_bytes = f32_bytes = 0
@@ -95,13 +113,22 @@ for name in sorted(tensors):
         rows = [int(tensors[name][0].shape[0])]
         table = tensors[name]
         gathered = torch.stack([table[0]] + [table[int(i)] for i in keep_ids])
-        packed, scales = quantize_int4(gathered)
-        add(name, packed.numpy().tobytes(), 3, tuple(gathered.shape), scales.numpy().tobytes(), (gathered.shape[0],))
+        packed = None
+        if os.environ.get("KEEP_F32_EMB") == "1":
+            add(name, gathered.float().numpy().tobytes(), 0, tuple(gathered.shape))
+        elif os.environ.get("INT8_EMBED") == "1":
+            packed, scales = quantize(gathered)
+            add(name, packed.numpy().tobytes(), 1, tuple(gathered.shape), scales.numpy().tobytes(), (gathered.shape[0],))
+        else:
+            packed, scales = quantize_int4(gathered)
+            add(name, packed.numpy().tobytes(), 3, tuple(gathered.shape), scales.numpy().tobytes(), (gathered.shape[0],))
         add("__vocab__", torch.tensor(keep_ids, dtype=torch.int32).numpy().tobytes(), 2, (len(keep_ids),))
-        quantized_bytes += packed.numel() + scales.numel() * 4
+        if packed is not None:
+            quantized_bytes += packed.numel() + scales.numel() * 4
         continue
     t = tensors[name].contiguous()
-    keep_f32 = t.ndim != 2 or name.startswith(KEEP_F32_PREFIXES)
+    keep_f32 = (t.ndim != 2 or name.startswith(KEEP_F32_PREFIXES)
+                or (os.environ.get("KEEP_F32_ENCODER") == "1" and name.startswith("encoder.layers.")))
     if keep_f32:
         data = t.float().numpy().tobytes()
         add(name, data, 0, tuple(t.shape))

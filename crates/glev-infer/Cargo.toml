@@ -1,0 +1,29 @@
+[package]
+name = "glev-infer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Glev model runtime: the distilled Glev/ModernBERT routing checkpoint, optimized for
+# INT8 projection kernels and a wasm32 SIMD encoder. Library only; the Candid service
+# lives in the Gleaph repository (gleaph-routing-canister).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Forward to the kernel project's Clang-built Wasm kernels.
+c-kernel = ["glev-kernels-simd/c-kernel", "dep:glev-kernels-c"]
+canbench = ["dep:canbench-rs"]
+
+[dependencies]
+# Kernel workspace (glev-kernels, sibling directory).
+glev-kernels-c = { path = "../../kernels/crates/c", optional = true }
+glev-kernels-pack = { path = "../../kernels/crates/pack" }
+glev-kernels-simd = { path = "../../kernels/crates/simd" }
+serde.workspace = true
+serde_json.workspace = true
+canbench-rs = { workspace = true, optional = true }
+# canbench's benchmark attribute expands to an ic_cdk entry point plus Candid args.
+ic-cdk.workspace = true
+candid.workspace = true

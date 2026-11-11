@@ -1,0 +1,79 @@
+benches:
+  bench_full_model_l141:
+    total:
+      calls: 1
+      instructions: 22007414150
+      heap_increase: 49
+      stable_memory_increase: 0
+    scopes: {}
+  bench_gemv_qkv_one_token:
+    total:
+      calls: 1
+      instructions: 2431701
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_gemv_qkv_one_token_8rows:
+    total:
+      calls: 1
+      instructions: 4083336
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_gemv_qkv_one_token_f32:
+    total:
+      calls: 1
+      instructions: 6515475
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_gemv_qkv_one_token_unrolled:
+    total:
+      calls: 1
+      instructions: 2421333
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_layer_l141:
+    total:
+      calls: 1
+      instructions: 1323508594
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_quantize_row_768:
+    total:
+      calls: 1
+      instructions: 25645
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_stage_attention_l141:
+    total:
+      calls: 1
+      instructions: 226449972
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_stage_attn_out_l141:
+    total:
+      calls: 1
+      instructions: 134493274
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_stage_mlp_l141:
+    total:
+      calls: 1
+      instructions: 590705356
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_stage_qkv_l141:
+    total:
+      calls: 1
+      instructions: 372693066
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+version: 0.7.0

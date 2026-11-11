@@ -1,0 +1,7 @@
+Glev
+Copyright 2026 Gleaph contributors
+
+This product includes a model derived from Laya
+(https://huggingface.co/convaiinnovations/laya), licensed under the Apache License, Version 2.0.
+The model was distilled, extended with slot tags, quantized to INT8 and packaged for wasm32 by the
+Gleaph project. Upstream attribution and the Apache-2.0 NOTICE must be retained in redistributions.

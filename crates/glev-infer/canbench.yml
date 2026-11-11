@@ -1,0 +1,3 @@
+# Dedicated target dir so canbench never clobbers the canister build artifacts.
+build_cmd: "CARGO_TARGET_DIR=../../target/canbench-laya cargo build --release --target wasm32-unknown-unknown --locked --features canbench,c-kernel"
+wasm_path: "../../target/canbench-laya/wasm32-unknown-unknown/release/laya_infer.wasm"

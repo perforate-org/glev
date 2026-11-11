@@ -1,54 +1,35 @@
-# gleaph-kernels
+# Glev
 
-Packed Wasm SIMD kernels for on-chain inference on the Internet Computer.
+Glev is the Gleaph routing model runtime: a distilled, INT8-quantized, question-only derivative of
+the upstream [Laya](https://huggingface.co/convaiinnovations/laya) System 1 decision engine. It
+tokenizes nothing and speaks no Candid: the library receives token ids and returns routing
+probabilities plus BIO slot spans.
 
-This is a separate project from the Gleaph graph database. It exists because the inference runtime
-needs kernels the Rust compiler cannot produce from plain loops: hand-written Wasm SIMD int8 GEMM,
-pre-packed weight tiles, grouped activation quantization, and the measurement harness that keeps
-them honest under the IC's 5B query / 40B update instruction budgets.
+The deployed service (the inference canister), the Candid wire contract, the SDK routing client and
+the acceptance gates live in the Gleaph repository, which consumes this crate by a pinned git
+revision.
 
-## Scope
+## Contents
 
-- INT8/INT4 weight packing format and the packer (layout, scales, checksums).
-- Wasm SIMD kernels: GEMV/GEMM tiles, attention dots, LayerNorm/RoPE/softmax primitives.
-- Instruction-count benchmarks (canbench on `wasm32 +simd128`) and a native correctness oracle.
-- No model, no tokenizer, no canister logic: those stay in the consuming project.
-
-## Crates
-
-| Crate | Responsibility |
+| Path | Purpose |
 | --- | --- |
-| `gleaph-kernels-simd` | SIMD kernels and the kernel-level benchmark harness. |
-| `gleaph-kernels-pack` | Versioned weight-pack layout + packer/loader with checksums. |
+| `crates/glev-infer` | model runtime library (`Pack`, `Model`, encoder forward, INT8 quantization) |
+| `kernels/` | INT8 SIMD kernel workspace (`glev-kernels-c`, `glev-kernels-pack`, `glev-kernels-simd`) |
+| `tools/` | pack export tooling |
+| `experiments/` | training, distillation and evaluation scripts |
+| `artifacts/` | local model packs/tokenizers (git-ignored; released as checksummed assets) |
 
-## Starting point (measured in the prototype)
+## Relationship to Laya and Jev
 
-The prototype runtime reached 22.01B instructions for a 14-layer decision model (L=141, INT8
-encoder + head) with Rust kernels at ~1.1 FLOP/instruction. The hand-written kernel target is
-2.0-2.5 FLOP/instruction, which would put the same model at roughly 10-12B instructions.
+Laya is an Apache-2.0 multilingual, non-autoregressive System 1 decision engine. Glev is a
+Gleaph-specific derivative (distilled, slot-extended, quantized). Jev is an upstream protocol; Glev
+is Jev-compatible but is not the upstream implementation. See `NOTICE`.
 
-First milestones:
+## Build
 
-1. Hand-written Wasm SIMD `gemv` for 2304x768 with pre-packed weights; benchmark against the
-   prototype's 2.43M (single token) / 2.07M (two-token) numbers. First measured value in this
-   repo: 2.38M instructions (`crates/simd`, `canbench bench_gemv_2304x768`).
-2. Pack format v1 with per-row scales, aligned payload, sha256 manifest; loader tests.
-3. Correctness oracle: compare every kernel against a scalar reference on randomized inputs.
-4. Attention + norm primitives, then the full-model instruction ladder.
+```bash
+cargo test -p glev-infer          # pure Rust kernels
+cargo build -p glev-infer --features c-kernel --target wasm32-unknown-unknown --release
+```
 
-## Kernel results (2026-11-10)
-
-| Kernel | instr | per token |
-| --- | ---: | ---: |
-| Rust 4-row | 2.38M | 2.38M |
-| Clang C 4-row, 1 token | 2.35M | 2.35M |
-| **Clang C 4-row, 4 tokens** | **6.76M** | **1.69M** |
-| Clang C 4-row, 8 tokens | 19.79M | 2.47M (spills) |
-
-16 v128 accumulators (4 tokens x 4 rows) is the register ceiling; 8 tokens spills and regresses.
-
-Projected full-model effect (prototype measured 22.01B, token-at-a-time): the projection matmuls are
-about 1.1B of each 1.32B encoder layer. Applying the measured 1.69/2.35 = 0.72 factor to the matmul
-share gives ~0.79B per layer, i.e. ~14.2B encoder + a comparable head reduction, roughly **17-18B**
-total. Integrating the 4-token kernel into the model forward is the next step (QKV/MLP are
-token-independent; attention stays per token).
+The `c-kernel` feature requires `clang` with a wasm32 target.

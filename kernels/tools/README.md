@@ -1,7 +1,7 @@
 # Pack tooling
 
 - `export_pack.py` — exports a Laya checkpoint to the canister INT8/INT4 pack used by
-  `gleaph-kernels-pack`. Environment knobs:
+  `glev-kernels-pack`. Environment knobs:
   - `HEAD_LAYERS` (default 2)
   - `VOCAB_KEEP_FILE` — JSOn `{keep: [sorted token ids]}`; when set, the embedding becomes
     `1 + kept` rows quantized to INT4 plus a `__vocab__` tensor (runtime binary-searches it).

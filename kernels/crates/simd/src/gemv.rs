@@ -126,7 +126,7 @@ mod tiled_tests {
         let scales: Vec<f32> = (0..rows)
             .map(|_| 0.01 + (next() % 100) as f32 / 10_000.0)
             .collect();
-        let packed = gleaph_kernels_pack::pack_rows_4(&values, rows, cols);
+        let packed = glev_kernels_pack::pack_rows_4(&values, rows, cols);
         let mut x = vec![0i8; 4 * cols];
         for token in 0..4 {
             for col in 0..cols {

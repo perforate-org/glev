@@ -1,5 +1,5 @@
 //! Compiles the hand-written Wasm SIMD kernels with clang and archives them. `links` metadata makes
-//! the archive reach the final artifact of any crate that depends on `gleaph-kernels-c`.
+//! the archive reach the final artifact of any crate that depends on `glev-kernels-c`.
 
 use std::path::PathBuf;
 use std::process::Command;
