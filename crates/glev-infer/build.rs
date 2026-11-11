@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-changed=../../glev-kernels/crates/simd/c/gemv4.c");
+    println!("cargo:rerun-if-changed=../../kernels/crates/simd/c/gemv4.c");
     let target = std::env::var("TARGET").unwrap_or_default();
     let enabled = std::env::var("CARGO_FEATURE_C_KERNEL").is_ok() && target.starts_with("wasm32");
     if !enabled {
@@ -18,7 +18,7 @@ fn main() {
     let clang = std::env::var("CLANG").unwrap_or_else(|_| "clang".into());
     let status = Command::new(&clang)
         .args(["--target=wasm32", "-msimd128", "-O3", "-c"])
-        .arg("../../glev-kernels/crates/simd/c/gemv4.c")
+        .arg("../../kernels/crates/simd/c/gemv4.c")
         .arg("-o")
         .arg(&object)
         .status()
