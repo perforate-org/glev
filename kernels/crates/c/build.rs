@@ -26,7 +26,7 @@ fn main() {
         .status()
         .expect("failed to run clang");
     assert!(status.success(), "clang failed to build the wasm kernels");
-    let archive = out_dir.join("libgleaphgemv.a");
+    let archive = out_dir.join("libglevgemv.a");
     let status = Command::new("ar")
         .arg("crs")
         .arg(&archive)
@@ -35,5 +35,5 @@ fn main() {
         .expect("failed to run ar");
     assert!(status.success(), "ar failed to archive the wasm kernels");
     println!("cargo:rustc-link-search=native={}", out_dir.display());
-    println!("cargo:rustc-link-lib=static=gleaphgemv");
+    println!("cargo:rustc-link-lib=static=glevgemv");
 }
