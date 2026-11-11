@@ -1195,6 +1195,16 @@ fn softmax(row: &mut [f32]) {
     }
 }
 
+fn sig(label: &str, values: &[f32]) {
+    if std::env::var("LAYA_DEBUG").is_err() {
+        return;
+    }
+    let first: Vec<f32> = values.iter().take(8).cloned().collect();
+    let mean = values.iter().sum::<f32>() / values.len().max(1) as f32;
+    let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
+    eprintln!("SIG {label} first={first:?} mean={mean:.6} norm={norm:.6}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1270,14 +1280,4 @@ mod tests {
             "forward diverges from the PyTorch reference: {worst}"
         );
     }
-}
-
-fn sig(label: &str, values: &[f32]) {
-    if std::env::var("LAYA_DEBUG").is_err() {
-        return;
-    }
-    let first: Vec<f32> = values.iter().take(8).cloned().collect();
-    let mean = values.iter().sum::<f32>() / values.len().max(1) as f32;
-    let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
-    eprintln!("SIG {label} first={first:?} mean={mean:.6} norm={norm:.6}");
 }

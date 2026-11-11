@@ -73,8 +73,8 @@ fn main() {
         .map(|line| serde_json::from_str(line).expect("row json"))
         .collect();
 
-    let mut per_set: BTreeMap<String, (u32, u32, u32, u32, u32, BTreeMap<String, (u32, u32)>)> =
-        BTreeMap::new();
+    type Budget = (u32, u32, u32, u32, u32, BTreeMap<String, (u32, u32)>);
+    let mut per_set: BTreeMap<String, Budget> = BTreeMap::new();
     let mut processed = 0usize;
     for row in rows.iter() {
         if !sets.contains(&row.set) {
@@ -122,8 +122,8 @@ fn main() {
             *refused as f32 / *oos as f32
         };
         println!(
-            "{name}: accuracy {:.3} coverage {:.3} precision {:.3} oos {}/{}",
-            accuracy, coverage, precision, refused, oos
+            "{name}: accuracy {:.3} coverage {:.3} precision {:.3} oos {:.3} ({}/{})",
+            accuracy, coverage, precision, oos_refusal, refused, oos
         );
         for (op, (ok, total)) in per_op {
             println!("  {op}: {ok}/{total}");

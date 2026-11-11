@@ -197,20 +197,6 @@ pub fn softmax(row: &mut [f32]) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn simd_and_scalar_dots_agree() {
-        let left: Vec<i8> = (0..768)
-            .map(|i| ((i * 37 + 11) % 251 - 125) as i8)
-            .collect();
-        let right: Vec<i8> = (0..768).map(|i| ((i * 53 + 7) % 251 - 125) as i8).collect();
-        assert_eq!(dot_i8(&left, &right), dot_scalar(&left, &right));
-    }
-}
-
 /// F32 dot product (wasm SIMD128 when available).
 fn dot_f32_scalar(left: &[f32], right: &[f32]) -> f32 {
     left.iter().zip(right).map(|(a, b)| a * b).sum()
@@ -802,5 +788,19 @@ pub fn gemv_i8_batch2_explicit(
             out[token * rows + row] = accumulator as f32 * scales[row] * x_scales[token];
         }
         row += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simd_and_scalar_dots_agree() {
+        let left: Vec<i8> = (0..768)
+            .map(|i| ((i * 37 + 11) % 251 - 125) as i8)
+            .collect();
+        let right: Vec<i8> = (0..768).map(|i| ((i * 53 + 7) % 251 - 125) as i8).collect();
+        assert_eq!(dot_i8(&left, &right), dot_scalar(&left, &right));
     }
 }
