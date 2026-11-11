@@ -26,17 +26,7 @@ fn main() {
         .status()
         .expect("failed to run clang");
     assert!(status.success(), "clang failed to build the wasm kernels");
-    let archive = out_dir.join("libglevgemv.a");
-    let status = Command::new("ar")
-        .arg("crs")
-        .arg(&archive)
-        .arg(&object)
-        .status()
-        .expect("failed to run ar");
-    assert!(status.success(), "ar failed to archive the wasm kernels");
-    println!("cargo:rustc-link-search=native={}", out_dir.display());
-    println!("cargo:rustc-link-lib=static=glevgemv");
-    // `links` metadata for direct dependents that must add the archive to their own final link.
-    println!("cargo:lib_dir={}", out_dir.display());
-    println!("cargo:lib=glevgemv");
+    // The object is passed to the final wasm link by the consuming canister's build script:
+    // `ar` on macOS produces a BSD archive that wasm-ld cannot index reliably.
+    println!("cargo:object={}", object.display());
 }

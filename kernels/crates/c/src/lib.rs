@@ -16,7 +16,6 @@ pub unsafe fn gemv4(
     cols: usize,
     x_scale: f32,
 ) {
-    #[link(name = "glevgemv", kind = "static")]
     unsafe extern "C" {
         fn gleaph_gemv4(
             packed: *const i8,
@@ -55,7 +54,6 @@ pub unsafe fn gemv4x4(
     rows: usize,
     cols: usize,
 ) {
-    #[link(name = "glevgemv", kind = "static")]
     unsafe extern "C" {
         fn gleaph_gemv4x4(
             packed: *const i8,
