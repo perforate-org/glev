@@ -8,7 +8,7 @@ from safetensors.torch import load_file, save_file
 
 import laya
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parents[1]
 BASE = Path(sys.argv[1])
 OUT = Path(sys.argv[2])
 EPOCHS = int(sys.argv[3]) if len(sys.argv) > 3 else 2
