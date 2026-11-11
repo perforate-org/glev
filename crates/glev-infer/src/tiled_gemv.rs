@@ -3,6 +3,12 @@
 //! On wasm32 with the `c-kernel` feature this dispatches to the Clang-built kernel; otherwise it
 //! uses the kernel project's scalar tiled reference so host tests exercise the same layout.
 
+// Forces the kernel archive produced by `glev-kernels-c` into the final wasm link; the C symbols
+// are called through that crate, but an rlib's own `#[link]` directives do not propagate.
+#[cfg(all(target_arch = "wasm32", feature = "c-kernel"))]
+#[link(name = "glevgemv", kind = "static")]
+unsafe extern "C" {}
+
 /// `packed` is the 4-row interleaved layout, `x` is `[4][cols]`, `out` is `[4][rows]`.
 pub fn gemv4(
     packed: &[i8],
