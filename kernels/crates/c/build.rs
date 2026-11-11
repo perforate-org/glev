@@ -36,4 +36,7 @@ fn main() {
     assert!(status.success(), "ar failed to archive the wasm kernels");
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=glevgemv");
+    // `links` metadata for direct dependents that must add the archive to their own final link.
+    println!("cargo:lib_dir={}", out_dir.display());
+    println!("cargo:lib=glevgemv");
 }
