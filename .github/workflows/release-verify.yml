@@ -1,0 +1,29 @@
+name: Release verify
+
+on:
+  push:
+    tags: ['glev-*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to verify (for example glev-0.1.0)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the tag
+        run: echo "TAG=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_ENV"
+
+      - name: Verify the release assets against the checked-in manifest
+        run: |
+          test -f "release/$TAG.toml" || { echo "missing release/$TAG.toml"; exit 1; }
+          python3 tools/verify_release.py "release/$TAG.toml" --tag "$TAG"
