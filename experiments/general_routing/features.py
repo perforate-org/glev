@@ -71,7 +71,11 @@ SHAPE_CUES: dict[str, set[str]] = {
               "citation", "references", "levels", "layers", "shortest"},
     "access": {"read", "readable", "access", "accessible", "team", "member", "allowed"},
     "search": {"search", "text", "mention", "description", "about", "talk", "keyword", "full-text"},
-    "filter": {"year", "category", "genre", "range", "filter", "released", "decade", "recent"},
+    "filter": {"year", "category", "genre", "range", "filter", "released", "decade", "recent",
+               "action", "adventure", "animation", "anime", "comedy", "comedies", "crime",
+               "documentary", "documentaries", "drama", "dramas", "family", "fantasy", "horror",
+               "musical", "mystery", "romance", "romantic", "sci-fi", "science", "fiction",
+               "thriller", "thrillers", "war", "western", "noir"},
     "path": {"shortest", "path", "between", "chain", "minimum", "connect"},
 }
 
@@ -83,9 +87,14 @@ QUESTION_CUES: dict[str, set[str]] = {
               "references", "chain", "levels", "layers", "follow", "trace", "series", "sequel"},
     "access": {"read", "readable", "accessible", "team", "can", "available", "allowed", "permission"},
     "search": {"about", "mention", "mentions", "description", "talk", "search", "keyword",
-               "show", "discussing", "covers", "whose"},
+               "show", "discussing", "covers", "whose", "plot", "story", "setting", "set",
+               "explosions", "effects", "twist", "ending"},
     "filter": {"between", "from", "through", "released", "year", "category", "genre", "in",
-               "recent", "old", "new", "decade", "period"},
+               "recent", "old", "new", "decade", "period", "action", "adventure", "animation",
+               "anime", "comedy", "comedies", "crime", "documentary", "documentaries", "drama",
+               "dramas", "family", "fantasy", "horror", "musical", "mystery", "romance",
+               "romantic", "sci-fi", "science", "fiction", "thriller", "thrillers", "war",
+               "western", "noir"},
     "path": {"shortest", "minimum", "between", "connect"},
 }
 
