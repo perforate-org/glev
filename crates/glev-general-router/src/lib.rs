@@ -14,7 +14,7 @@ pub mod oos;
 pub mod slots;
 pub mod tokenize;
 
-pub use artifact::Artifact;
+pub use artifact::{Artifact, frozen_artifact, frozen_router};
 pub use context::{GraphSchema, OperationCard, ParameterSpec, RoutingContext};
 pub use features::{FEATURE_NAMES, context_features};
 pub use model::{Router, softmax};

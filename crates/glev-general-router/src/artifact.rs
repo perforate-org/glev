@@ -130,3 +130,25 @@ impl Artifact {
         Ok(())
     }
 }
+
+/// The artifact checked into this crate. The checksum and feature-spec checks run on first use.
+pub fn frozen_artifact() -> Result<&'static Artifact, ArtifactError> {
+    static ARTIFACT: std::sync::OnceLock<Result<Artifact, ArtifactError>> =
+        std::sync::OnceLock::new();
+    ARTIFACT
+        .get_or_init(|| Artifact::from_json(include_str!("../artifacts/general-router-v1.json")))
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// The shared frozen router used by hosts and the inference canister.
+pub fn frozen_router() -> Result<&'static crate::model::Router, ArtifactError> {
+    static ROUTER: std::sync::OnceLock<Result<crate::model::Router, ArtifactError>> =
+        std::sync::OnceLock::new();
+    ROUTER
+        .get_or_init(|| {
+            frozen_artifact().map(|artifact| crate::model::Router::new(artifact.clone()))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
