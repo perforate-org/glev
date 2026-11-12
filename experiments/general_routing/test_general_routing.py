@@ -232,6 +232,18 @@ class SlotExtractionTests(unittest.TestCase):
         self.assertGreaterEqual(report["complete"], 0.90)
 
 
+class ScaleTests(unittest.TestCase):
+    def test_expanded_catalogs_are_valid_and_bounded(self):
+        from context import RoutingContext
+        import scale_eval
+        row = next(row for row in generate.generate_examples(seed=7, per_op=1) if row["split"] == "test")
+        context = RoutingContext.from_dict(row["context"])
+        for mode in ("mix", "clone"):
+            expanded = scale_eval.expand(context, 10, mode, 0)
+            self.assertEqual(len(expanded.operations), 10)
+            self.assertEqual(len({card.id for card in expanded.operations}), 10)
+
+
 class RealCatalogTests(unittest.TestCase):
     def test_real_catalog_contexts_validate(self):
         from real_catalogs import CATALOGS

@@ -203,6 +203,46 @@ value is not in the question. One Japanese start (`Traversal へ ...`) and one l
 production entity linker. Category/team canonicalisation to graph values remains a separate Router
 concern.
 
+## Catalog scale (slices 5)
+
+`scale_eval.py` keeps the 6-operation training set fixed and expands each test context to
+6/10/20/50 cards in two deterministic modes:
+
+- `mix`: add operation cards from the other domain catalogs (same shapes, different vocabulary);
+- `clone`: add hard-negative variants of the existing cards (same shape and parameters, id suffix).
+
+It compares all-card softmax against lexical top-k retrieval (k=3/5/10) then rerank.
+
+```sh
+python3 scale_eval.py --seed 7 --sizes 6,10,20,50 --out data/scale-report.json
+```
+
+Measured seed 7 (96 in-domain test questions; fixed 6-op abstain threshold):
+
+| mode | size | all-card top-1 | top-5 | lexical recall@10 | top-10 retrieval top-1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| mix | 6 | 100% | 100% | 100% | 100% |
+| mix | 10 | 100% | 100% | 100% | 100% |
+| mix | 20 | 99.0% | 100% | 83.3% | 83.3% |
+| mix | 50 | 99.0% | 99.0% | 83.3% | 83.3% |
+| clone | 6 | 100% | 100% | 100% | 100% |
+| clone | 10 | 99.0% | 100% | 100% | 99.0% |
+| clone | 20 | 99.0% | 100% | 66.7% | 65.6% |
+| clone | 50 | 99.0% | 100% | 52.1% | 51.0% |
+
+Conclusions:
+
+- **All-card scoring does not collapse at 50 operations** for this synthetic set; top-1 stays
+  ~99% and top-5 ~99–100%. Cardinality is not the first failure mode.
+- **Lexical top-k retrieval is not needed at 50**: its recall caps accuracy, and reranking the
+  top-k is worse than scoring every card. Revisit at 100+ or when card text becomes long enough
+  that scoring all cards is a real cost.
+- **OOS calibration is size-dependent.** With the 6-op dev threshold, OOS refusal is 0% at 6/10
+  cards but 100% at 50 (max probability falls as candidates grow). Per-graph calibration is required
+  as soon as the catalog size changes.
+- The clone mode is a hard-negative stress test; its lower lexical recall shows why retrieval must
+  not be introduced without measuring recall first.
+
 ## Commands
 
 ```sh
