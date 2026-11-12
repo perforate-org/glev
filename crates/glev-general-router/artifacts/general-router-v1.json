@@ -97,13 +97,13 @@
       "400095b061d80f76"
     ]
   },
-  "cue_lexicon_version": 4,
-  "slot_rule_version": 3,
+  "cue_lexicon_version": 5,
+  "slot_rule_version": 4,
   "training": {
     "seed": 7,
     "epochs": 800,
     "arm": "schema_conditioned",
     "rows": 611
   },
-  "checksum": "7015d2f27ad5fad24930739c4558217a35048b7f13a3008f7253919bd5992661"
+  "checksum": "c28c6af60b603ac6d4b179fba9f7a0ff1ba901e2cfd3cf431b5c17f5aae7ae53"
 }

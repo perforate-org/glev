@@ -620,7 +620,7 @@ fn string_patterns(question: &str, name: &str) -> Vec<Candidate> {
         "query" | "text" => &[
             r#"['"](?P<value>[^'"]+)['"]"#,
             r"(?i)(?:looking for|search(?:ing)? for)\s+(?P<value>.+?)\s+(?:movies?|films?|works?|documents?)$",
-            r"(?i)(?:about|with|featuring|involving|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
+            r"(?i)(?:about|with|featuring|involving|set in|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
             r"(?P<value>[^、。]+?)(?:が出てくる|が登場する|について|を検索|を含む)",
         ],
         _ => &[],

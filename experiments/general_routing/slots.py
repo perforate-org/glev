@@ -324,13 +324,13 @@ def _string_patterns(question: str, name: str) -> list[tuple[str, int, int, str]
         "query": (
             r"['\"](?P<value>[^'\"]+)['\"]",
             r"(?:looking for|search(?:ing)? for)\s+(?P<value>.+?)\s+(?:movies?|films?|works?|documents?)$",
-            r"(?:about|with|featuring|involving|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
+            r"(?:about|with|featuring|involving|set in|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
             r"(?P<value>[^、。]+?)(?:が出てくる|が登場する|について|を検索|を含む)",
         ),
         "text": (
             r"['\"](?P<value>[^'\"]+)['\"]",
             r"(?:looking for|search(?:ing)? for)\s+(?P<value>.+?)\s+(?:movies?|films?|works?|documents?)$",
-            r"(?:about|with|featuring|involving|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
+            r"(?:about|with|featuring|involving|set in|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
             r"(?P<value>[^、。]+?)(?:が出てくる|が登場する|について|を検索|を含む)",
         ),
     }

@@ -115,6 +115,7 @@ pub const OOS_CUES: &[&str] = &[
     "top recommended",
     "most recommended",
     "trailer",
+    "hbo",
     "best",
     "containing",
     "casual movie",
@@ -180,7 +181,7 @@ fn person_name_cue(question: &str) -> bool {
     static WITH_IN_IT: OnceLock<Regex> = OnceLock::new();
     static GOOD_PERSON_MOVIE: OnceLock<Regex> = OnceLock::new();
     let with_in_it = WITH_IN_IT.get_or_init(|| {
-        Regex::new(r"\bwith\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+in\s+it\b").expect("actor cue")
+        Regex::new(r"^\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\s*$|\b(?:with|starring|featuring|has)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+").expect("actor cue")
     });
     let good_person_movie = GOOD_PERSON_MOVIE.get_or_init(|| {
         Regex::new(r"\b(?:good|great|best)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\s+(?:movie|film)\b")
