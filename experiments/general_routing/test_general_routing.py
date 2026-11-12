@@ -206,6 +206,8 @@ class RealCatalogTests(unittest.TestCase):
         self.assertFalse(rule_abstain(
             "Under Platform permissions, show documents similar to Vector search."))
         self.assertFalse(rule_abstain("1990年代のSF映画を教えて"))
+        self.assertFalse(rule_abstain(
+            "I need the papers downstream of Introduction to graph databases by citation."))
 
 
 class RerankerTests(unittest.TestCase):

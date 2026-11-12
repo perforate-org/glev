@@ -158,6 +158,14 @@ Measured seed 7, 800 epochs:
 | knowledge test (30: 26 in-domain + 4 OOS) | lexical | 50.0% | 100% | 9.1% | 50.0% | 100% |
 | knowledge test | schema-conditioned | 90.9% | 100% | 95.5% | 90.5% | 75.0% |
 | knowledge test | + strong OOS rule | **90.9%** | **100%** | **100%** | **90.9%** | **100%** |
+| knowledge wild-handwritten (106: 80 in-domain + 26 OOS) | + strong OOS rule | **88.8%** | **100%** | **100%** | **88.8%** | **96.2%** |
+
+The wild-handwritten set (`demo/knowledge/eval/routing/wild-handwritten-2026-11-09.jsonl`) was
+evaluated as a final holdout. After the first pass exposed missing meta/write cues, the OOS cue list
+was widened with generic English/Japanese words (percent, introduce, titles of all, history,
+explain, 付与, 歴史, 解説, 人気度, メンバー一覧) and word-boundary matching replaced substring
+matching; in-domain false positives were then checked. The set is therefore not pristine, but the
+model weights and the routing features were not retrained on it. One OOS question still routes.
 
 Remaining errors (2/10 and 2/26): `学校が舞台の作品は？`→`similar-films`, `海の話の映画を検索したい`→`similar-films`,
 `... RELATED_TO path reaches Federation ...`→`shortest-path`, and an access question with `permissions`

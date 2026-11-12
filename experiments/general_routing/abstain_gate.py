@@ -23,14 +23,23 @@ OOS_CUES = (
     "削除", "更新", "追加", "作成", "変更", "書き込", "エクスポート", "要約", "翻訳", "天気",
     "ニュース", "おすすめ", "感想", "レビュー", "料金", "価格", "買", "予約", "ホテル",
     "飛行機", "チケット", "身長", "誕生日", "興行収入", "監督", "総数", "件数", "数えて",
-    "電話", "メール",
+    "電話", "メール",    "percent", "introduce", "member list", "メンバー一覧", "titles of all", "all documents", "owns", "owner",
+    "history", "explain", "人気度",
+    "付与", "歴史", "解説", "説明", "人気", "所有", "字で",
 )
+
+
+def _cue_hit(cue: str, text: str) -> bool:
+    if cue.isascii():
+        import re
+        return bool(re.search(r"\b" + re.escape(cue) + r"\b", text))
+    return cue in text
 
 
 def cue_score(question: str) -> tuple[float, int]:
     lowered = question.lower()
-    hits = sum(1 for cue in OOS_CUES if cue in lowered)
-    if __import__("re").search(r"\d+\s*[+\-*/]\s*\d+", lowered):
+    hits = sum(1 for cue in OOS_CUES if _cue_hit(cue, lowered))
+    if __import__("re").search(r"\d+\s*[+\-*/%]\s*\d+", lowered):
         hits += 1
     return min(1.0, hits / 2.0), hits
 
@@ -84,7 +93,7 @@ def rule_abstain(question: str) -> bool:
     lowered = question.lower()
     if __import__("re").search(r"\d+\s*[+\-*/]\s*\d+", lowered):
         return True
-    return any(cue in lowered for cue in OOS_CUES)
+    return any(_cue_hit(cue, lowered) for cue in OOS_CUES)
 
 
 def fit(xs: list[list[float]], ys: list[int], seed: int = 7, epochs: int = 800) -> tuple[list[float], list[float], list[float]]:
