@@ -29,6 +29,31 @@ const JAPANESE_NUMBERS: &[(&str, i64)] = &[
     ("五", 5),
     ("六", 6),
 ];
+const ENGLISH_DECADE: &str = r"(?i)\b(?P<year>(?:19|20)\d{2})'?s\b";
+const ENGLISH_SHORT_DECADE: &str = r"(?i)\b(?P<year>\d{2})'?s\b";
+const GENRES: &[&str] = &[
+    "romantic comedy",
+    "science fiction",
+    "sci-fi",
+    "action",
+    "adventure",
+    "animation",
+    "anime",
+    "comedy",
+    "crime",
+    "documentary",
+    "drama",
+    "family",
+    "fantasy",
+    "horror",
+    "musical",
+    "mystery",
+    "romance",
+    "thriller",
+    "war",
+    "western",
+    "noir",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -167,6 +192,40 @@ fn range_values(question: &str, parameters: &[ParameterSpec]) -> BTreeMap<String
         }
         return values;
     }
+    for (pattern, short) in [(ENGLISH_DECADE, false), (ENGLISH_SHORT_DECADE, true)] {
+        let compiled = regex(pattern);
+        if let Some(captures) = compiled.captures(question) {
+            let matched = captures.get(0).expect("whole match");
+            let raw = captures["year"].parse::<i64>().expect("decade");
+            let start_year = if short {
+                if raw < 30 { 2000 + raw } else { 1900 + raw }
+            } else {
+                raw
+            };
+            let (start, end) = span(question, &matched);
+            for (name, year) in [
+                ("year_from", start_year),
+                ("year_to", start_year + 9),
+                ("from", start_year),
+                ("to", start_year + 9),
+            ] {
+                if names.contains(&name) {
+                    values.insert(
+                        name.to_owned(),
+                        SlotValue {
+                            name: name.to_owned(),
+                            value: SlotLiteral::Int(year),
+                            surface: matched.as_str().to_owned(),
+                            start,
+                            end,
+                            rule: "decade".to_owned(),
+                        },
+                    );
+                }
+            }
+            return values;
+        }
+    }
     let open_patterns = [
         (format!(r"(?P<year>{YEAR})年(?:以降|から)"), true),
         (format!(r"(?P<year>{YEAR})年(?:以前|まで)"), false),
@@ -297,6 +356,23 @@ fn category(question: &str) -> Vec<Candidate> {
                 rule: "category",
             });
         }
+    }
+    // Real recommender queries often use a bare genre ("1970s drama", "horror movies").
+    // Keep the lexicon film-specific; the rule only runs for category/genre parameters.
+    let genre_pattern = format!(r"(?i)\b(?:{})\b", GENRES.join("|"));
+    let compiled = regex(&genre_pattern);
+    for matched in compiled.find_iter(question) {
+        let value = matched.as_str().to_lowercase();
+        let (start, end) = (
+            char_offset(question, matched.start()),
+            char_offset(question, matched.end()),
+        );
+        results.push(Candidate {
+            value,
+            start,
+            end,
+            rule: "genre",
+        });
     }
     results
 }
@@ -443,6 +519,7 @@ fn from_to(question: &str) -> Vec<(String, String, usize, usize)> {
 
 fn anchor(question: &str) -> Vec<Candidate> {
     let patterns = [
+        r"(?i)(?:fan of|recommend(?:ation)?s? (?:for|to) a fan of)\s+(?P<value>[^,;!?\n]+)",
         r"(?i)(?:similar to|close to|like|same vein as|same as|in the vein of|analogue of|analogous to|resembles?)\s+(?P<value>[^,;!?\n]+)",
         r"(?P<value>[^、。]+?)(?:に似|と似|に近い|みたい|っぽい)",
         r"(?P<value>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)*)\s+(?:has|have)\s+a\s+similar",
@@ -654,5 +731,57 @@ pub fn extract_slots(question: &str, card: &OperationCard) -> SlotExtraction {
         values,
         missing,
         ambiguous,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{OperationCard, ParameterSpec};
+
+    fn card(parameters: &[(&str, &str)]) -> OperationCard {
+        OperationCard {
+            id: "op".into(),
+            description: String::new(),
+            parameters: parameters
+                .iter()
+                .map(|(name, kind)| ParameterSpec {
+                    name: (*name).to_owned(),
+                    parameter_type: (*kind).to_owned(),
+                    required: true,
+                })
+                .collect(),
+            result: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn english_decades_extract_a_closed_range() {
+        for (question, start) in [
+            ("1970s drama", 1970),
+            ("in the 90s", 1990),
+            ("2000s comedy", 2000),
+        ] {
+            let extraction = extract_slots(question, &card(&[("from", "int"), ("to", "int")]));
+            assert_eq!(extraction.values["from"].value, SlotLiteral::Int(start));
+            assert_eq!(extraction.values["to"].value, SlotLiteral::Int(start + 9));
+        }
+    }
+
+    #[test]
+    fn bare_genres_and_fan_anchors_extract() {
+        let genre = extract_slots("1970s drama", &card(&[("genre", "string")]));
+        assert_eq!(
+            genre.values["genre"].value,
+            SlotLiteral::Text("drama".into())
+        );
+        let anchor = extract_slots(
+            "what would you recommend to a fan of big lebowski",
+            &card(&[("anchor", "string")]),
+        );
+        assert_eq!(
+            anchor.values["anchor"].value,
+            SlotLiteral::Text("big lebowski".into())
+        );
     }
 }

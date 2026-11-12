@@ -19,13 +19,17 @@ OOS_CUES = (
     "modify", "grant", "revoke", "owner", "phone", "email", "weather", "news",
     "joke", "recipe", "translate", "summarize", "summary", "count", "how many", "total",
     "fee", "cost", "price", "buy", "book", "hotel", "flight", "ticket", "review", "rating",
-    "height", "birthday", "revenue", "box office", "director", "recommend", "recommendation",
+    "height", "birthday", "revenue", "box office", "director",
     "削除", "更新", "追加", "作成", "変更", "書き込", "エクスポート", "要約", "翻訳", "天気",
     "ニュース", "おすすめ", "感想", "レビュー", "料金", "価格", "買", "予約", "ホテル",
     "飛行機", "チケット", "身長", "誕生日", "興行収入", "監督", "総数", "件数", "数えて",
     "電話", "メール",    "percent", "introduce", "member list", "メンバー一覧", "titles of all", "all documents", "owns", "owner",
     "history", "explain", "人気度",
     "付与", "歴史", "解説", "説明", "人気", "所有", "字で",
+    "starring", "foreign", "german", "subtitles", "netflix", "streaming",
+    "where to watch", "wishlist", "watchlist", "haven't seen", "already seen",
+    "tv series", "tv show", "best movie", "best picture", "award", "oscar",
+    "top recommended", "most recommended", "trailer", "ratings", "imdb",
 )
 
 

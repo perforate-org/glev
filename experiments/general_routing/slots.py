@@ -21,6 +21,13 @@ INT_RANGE_PATTERNS = (
     re.compile(rf"from\s+(?P<a>{YEAR})\s+to\s+(?P<b>{YEAR})", re.I),
 )
 DECADE = re.compile(rf"(?P<year>{YEAR})年代")
+ENGLISH_DECADE = re.compile(rf"(?i)\b(?P<year>(?:19|20)\d{{2}})'?s\b")
+ENGLISH_SHORT_DECADE = re.compile(rf"(?i)\b(?P<year>\d{{2}})'?s\b")
+GENRES = (
+    "romantic comedy", "science fiction", "sci-fi", "action", "adventure", "animation",
+    "anime", "comedy", "crime", "documentary", "drama", "family", "fantasy", "horror",
+    "musical", "mystery", "romance", "thriller", "war", "western", "noir",
+)
 BEFORE = re.compile(rf"(?:before|until|prior to)\s+(?P<year>{YEAR})", re.I)
 AFTER = re.compile(rf"(?:after|since|from)\s+(?P<year>{YEAR})", re.I)
 JAPANESE_AFTER = re.compile(rf"(?P<year>{YEAR})年(?:以降|から)")
@@ -97,6 +104,21 @@ def _range_values(question: str, parameters: list[ParameterSpec]) -> dict[str, S
         if "to" in names:
             values["to"] = SlotValue("to", start + 9, match.group(0), match.start(), match.end(), "decade")
         return values
+    for pattern, short in ((ENGLISH_DECADE, False), (ENGLISH_SHORT_DECADE, True)):
+        match = pattern.search(question)
+        if not match:
+            continue
+        raw = int(match.group("year"))
+        start = (2000 + raw if raw < 30 else 1900 + raw) if short else raw
+        if "year_from" in names:
+            values["year_from"] = SlotValue("year_from", start, match.group(0), match.start(), match.end(), "decade")
+        if "year_to" in names:
+            values["year_to"] = SlotValue("year_to", start + 9, match.group(0), match.start(), match.end(), "decade")
+        if "from" in names:
+            values["from"] = SlotValue("from", start, match.group(0), match.start(), match.end(), "decade")
+        if "to" in names:
+            values["to"] = SlotValue("to", start + 9, match.group(0), match.start(), match.end(), "decade")
+        return values
     for pattern, is_after in ((JAPANESE_AFTER, True), (JAPANESE_BEFORE, False), (AFTER, True), (BEFORE, False)):
         match = pattern.search(question)
         if not match:
@@ -152,6 +174,9 @@ def _category(question: str) -> list[tuple[str, int, int, str]]:
             if any(character.isdigit() for character in value):
                 continue
             results.append((value, match.start("value"), match.end("value"), "category"))
+    genre_pattern = re.compile(r"\b(?:" + "|".join(map(re.escape, GENRES)) + r")\b", re.I)
+    for match in genre_pattern.finditer(question):
+        results.append((match.group(0).lower(), match.start(), match.end(), "genre"))
     return results
 
 
@@ -234,6 +259,7 @@ def _from_to(question: str) -> list[tuple[str, str, int, int]]:
 def _anchor(question: str) -> list[tuple[str, int, int, str]]:
     results = []
     for pattern in (
+        r"(?:fan of|recommend(?:ation)?s? (?:for|to) a fan of)\s+(?P<value>[^,;!?\n]+)",
         r"(?:similar to|close to|like|same vein as|same as|in the vein of|analogue of|analogous to|resembles?)\s+(?P<value>[^,;!?\n]+)",
         r"(?P<value>[^、。]+?)(?:に似|と似|に近い|みたい|っぽい)",
         r"(?P<value>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)*)\s+(?:has|have)\s+a\s+similar",

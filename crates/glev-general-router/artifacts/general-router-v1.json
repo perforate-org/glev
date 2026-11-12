@@ -97,13 +97,13 @@
       "4000b68f63da6960"
     ]
   },
-  "cue_lexicon_version": 1,
-  "slot_rule_version": 1,
+  "cue_lexicon_version": 2,
+  "slot_rule_version": 2,
   "training": {
     "seed": 7,
     "epochs": 800,
     "arm": "schema_conditioned",
     "rows": 415
   },
-  "checksum": "eea74addf1a0bf533f8bd7ca26564225671037da03ed0a731ebff2fa40766381"
+  "checksum": "9bd1281cea6f202037a193041b0020f3c4b8fb4e90c11ac5cb10d7f0a4513eef"
 }

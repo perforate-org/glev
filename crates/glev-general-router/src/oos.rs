@@ -40,13 +40,13 @@ pub const OOS_CUES: &[&str] = &[
     "ticket",
     "review",
     "rating",
+    "ratings",
+    "imdb",
     "height",
     "birthday",
     "revenue",
     "box office",
     "director",
-    "recommend",
-    "recommendation",
     "削除",
     "更新",
     "追加",
@@ -95,6 +95,26 @@ pub const OOS_CUES: &[&str] = &[
     "人気",
     "所有",
     "字で",
+    "starring",
+    "foreign",
+    "german",
+    "subtitles",
+    "netflix",
+    "streaming",
+    "where to watch",
+    "wishlist",
+    "watchlist",
+    "haven't seen",
+    "already seen",
+    "tv series",
+    "tv show",
+    "best movie",
+    "best picture",
+    "award",
+    "oscar",
+    "top recommended",
+    "most recommended",
+    "trailer",
 ];
 
 struct Cue {
@@ -164,4 +184,33 @@ pub fn rule_abstain(question: &str) -> bool {
             lowered.contains(cue.word)
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_unavailable_capabilities_abstain() {
+        for question in [
+            "show me all movies starring will smith",
+            "show me a list of german movies",
+            "Show me most recommended movies from my wishlist",
+            "a police officer gray hair funny tv series",
+            "drama movie with high ratings",
+        ] {
+            assert!(rule_abstain(question), "expected OOS: {question}");
+        }
+    }
+
+    #[test]
+    fn supported_recommendation_phrasing_is_not_oos() {
+        for question in [
+            "what would you recommend to a fan of big lebowski",
+            "Can you recommend me a Sci-fi film with time travel?",
+            "movies like the usual suspects",
+        ] {
+            assert!(!rule_abstain(question), "unexpected OOS: {question}");
+        }
+    }
 }

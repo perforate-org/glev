@@ -220,7 +220,11 @@ def expected_metrics(weights: list[float], cases: list[dict], thresholds: dict[s
         "wild_rule": rule_metrics(suite("wild"), predict_row),
     }
     import slot_eval
+    from scale_eval import expand_rows
+
     metrics["slot_demo"] = slot_eval.evaluate(suite("slot_demo"))
+    scale_rows = expand_rows(suite("synthetic", "test"), 50, "clone")
+    metrics["scale_clone_50"] = metrics_for(scale_rows, predict_row, 0.0)
     return metrics
 
 
@@ -245,8 +249,8 @@ def main() -> None:
             "weights": weights,
             "weights_hex": [struct.pack(">d", float(weight)).hex() for weight in weights],
         },
-        "cue_lexicon_version": 1,
-        "slot_rule_version": 1,
+        "cue_lexicon_version": 2,
+        "slot_rule_version": 2,
         "training": {
             "seed": 7,
             "epochs": 800,
