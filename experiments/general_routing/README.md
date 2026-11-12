@@ -146,6 +146,22 @@ Generated `data/` files are git-ignored.
 - no graph-local catalog editing (later Gleaph slice);
 - no real-user evaluation yet: generated questions are template-shaped and only a proxy.
 
+## Model budget direction
+
+The current best arm is a host-side feature reranker; it is a control and a fallback, not the
+canister artifact. If a neural encoder is justified by an independent gate, it must fit the
+existing deployment budget:
+
+- 1 encoder layer, hidden 640, heads 10, head_dim 64 (the shipped pack shape);
+- W20/10 windows with a 32-token short path; ≤ 40B instructions per update and ≤ 5B per query;
+- retrieve top-k (start k=3) operation cards before encoding; cap card/schema text to a small token
+  budget so the added context does not force extra windows;
+- keep operation cards and the schema summary in the Router catalog, not in the pack: the pack
+  carries only model weights and tag names; the canister builds the prompt from the current graph
+  context;
+- measure the instruction cost of a 256-token question plus k cards before claiming the budget;
+  the tokenizer remains inside the inference canister.
+
 ## Next slices
 
 1. **Neural encoder decision gate.** The fixed gate now passes with the feature model. Before
