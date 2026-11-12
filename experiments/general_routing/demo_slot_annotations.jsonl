@@ -1,0 +1,22 @@
+{"catalog":"movie","question":"1990年代のSF映画を教えて","expected_op":"films-by-conditions","slots":{"from":1990,"to":1999,"genre":"SF"}}
+{"catalog":"movie","question":"宇宙が出てくる映画を探して","expected_op":"synopsis-search","slots":{"query":"宇宙"}}
+{"catalog":"movie","question":"AIが登場する映画","expected_op":"synopsis-search","slots":{"query":"AI"}}
+{"catalog":"knowledge","question":"Trace reference links forward from The GQL standard, no deeper than level two.","expected_op":"citation-reach","slots":{"start":"The GQL standard","depth":2}}
+{"catalog":"knowledge","question":"GraphRAG retrieval の引用リンクを2階層先まで展開してください。","expected_op":"citation-reach","slots":{"start":"GraphRAG retrieval","depth":2}}
+{"catalog":"knowledge","question":"Which documents lie beyond Vector search in graphs along citation links, depth two?","expected_op":"citation-reach","slots":{"start":"Vector search","depth":2}}
+{"catalog":"knowledge","question":"From Federated graph shards, expand the citation trail to at most three documents deep.","expected_op":"citation-reach","slots":{"start":"Federated graph shards","depth":3}}
+{"catalog":"knowledge","question":"Show everything linked through citations from GraphRAG retrieval, but only one step out.","expected_op":"citation-reach","slots":{"start":"GraphRAG retrieval","depth":1}}
+{"catalog":"knowledge","question":"Traversal へ RELATED_TO で到達できる概念を3ホップ以内で一覧化。","expected_op":"variable-length-reach","slots":{"start":"Traversal","hops":3}}
+{"catalog":"knowledge","question":"GraphRAG に繋がる概念を2ホップまで挙げてください。","expected_op":"variable-length-reach","slots":{"start":"GraphRAG","hops":2}}
+{"catalog":"knowledge","question":"Indexing の上流概念を1ホップだけ知りたい。","expected_op":"variable-length-reach","slots":{"start":"Indexing","hops":1}}
+{"catalog":"knowledge","question":"Access control に到達する概念を最大3ホップで洗い出して。","expected_op":"variable-length-reach","slots":{"start":"Access control","hops":3}}
+{"catalog":"knowledge","question":"Connect GQL to Graph databases with the fewest RELATED_TO edges and show the path.","expected_op":"shortest-path","slots":{"from":"GQL","to":"Graph databases"}}
+{"catalog":"knowledge","question":"What is the minimal RELATED_TO distance between Vector search and Federation?","expected_op":"shortest-path","slots":{"from":"Vector search","to":"Federation"}}
+{"catalog":"knowledge","question":"Give me the shortest RELATED_TO chain joining Graph databases and Vector search.","expected_op":"shortest-path","slots":{"from":"Graph databases","to":"Vector search"}}
+{"catalog":"knowledge","question":"Shortest RELATED_TO route between Indexing and GraphRAG?","expected_op":"shortest-path","slots":{"from":"Indexing","to":"GraphRAG"}}
+{"catalog":"knowledge","question":"Find the least-hop RELATED_TO connection from Access control to Graph databases.","expected_op":"shortest-path","slots":{"from":"Access control","to":"Graph databases"}}
+{"catalog":"knowledge","question":"Look through document bodies for the word 'adjacency' and list the hits.","expected_op":"document-text-search","slots":{"query":"adjacency"}}
+{"catalog":"knowledge","question":"Which document bodies use the word 'context'? Show ranked matches.","expected_op":"document-text-search","slots":{"query":"context"}}
+{"catalog":"knowledge","question":"Keyword-match the document text against 'indexes' and rank results.","expected_op":"document-text-search","slots":{"query":"indexes"}}
+{"catalog":"knowledge","question":"Scan body text for 'nodes' and return the best matches.","expected_op":"document-text-search","slots":{"query":"nodes"}}
+{"catalog":"knowledge","question":"Search inside document bodies for 'language' and order by relevance.","expected_op":"document-text-search","slots":{"query":"language"}}

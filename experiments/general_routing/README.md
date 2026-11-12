@@ -1,4 +1,4 @@
-# General routing benchmark (Gleaph-aware Glev, slice 2)
+# General routing benchmark (Gleaph-aware Glev, slices 1–4)
 
 This directory is the input contract and benchmark for a **schema/catalog-conditioned** Glev
 router: a model that reads a graph's operation catalog and schema and routes a question to one of
@@ -6,8 +6,8 @@ router: a model that reads a graph's operation catalog and schema and routes a q
 
 Slice 1 defined the `RoutingContext` and the lexical control. Slice 2 added a feature-based
 schema-conditioned reranker; slice 3 added the **real-paraphrase gate**, Japanese/range features and
-a template-independent paraphrase training corpus. This work does **not** change the model, the
-pack, the canister, or Gleaph.
+a template-independent paraphrase training corpus; slice 4 adds **typed slot extraction** for the
+selected operation. This work does **not** change the model, the pack, the canister, or Gleaph.
 
 ## Contract
 
@@ -172,6 +172,36 @@ Remaining errors (2/10 and 2/26): `学校が舞台の作品は？`→`similar-fi
 →`document-text-search`. They are the next data/feature targets; the rule specifically avoids
 treating the word `permissions` as OOS, which is why it does not fire on the in-domain access
 question.
+
+## Typed slot extraction (slice 4)
+
+`slots.py` consumes the selected operation card's parameter schema and extracts values with spans:
+numeric ranges/decades/open bounds, hop/depth counts (digits and English/Japanese number words),
+category/genre, free text/query (quoted, "about X", Japanese topic patterns), anchor/start, team,
+and two-entity `from`/`to` or `left`/`right` parameters. Missing or genuinely ambiguous required
+values make the extraction incomplete so the caller abstains instead of executing a wrong plan.
+
+`slot_eval.py` supplies the gold operation (routing is evaluated separately) and scores exact
+parameter match, required completeness, and slot precision/recall/F1:
+
+```sh
+python3 slot_eval.py --out data/slot-report.json
+```
+
+Measured seed 7 (gold operation supplied):
+
+| Set | exact match | complete | slot P / R / F1 |
+| --- | ---: | ---: | ---: |
+| synthetic test (96 in-domain) | **100%** | **100%** | 1.000 / 1.000 / 1.000 |
+| real-paraphrase gate, explicit English values (22) | **95.5%** | **95.5%** | 1.000 / 0.972 / 0.986 |
+| real demo dev, manually annotated (22) | **90.9%** | **95.5%** | 0.973 / 0.947 / 0.960 |
+
+The real demo annotations (`demo_slot_annotations.jsonl`) cover explicit entity/number cases from
+movie/knowledge dev; pronoun-only questions ("この作品", "この2作品") are excluded because the surface
+value is not in the question. One Japanese start (`Traversal へ ...`) and one long English start
+(`Vector search in graphs ...`) still miss; the extractor is deterministic and ported-ready, not a
+production entity linker. Category/team canonicalisation to graph values remains a separate Router
+concern.
 
 ## Commands
 

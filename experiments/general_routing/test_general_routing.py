@@ -191,6 +191,47 @@ class FeatureTests(unittest.TestCase):
         self.assertGreater(text_vectors[1][search_index], range_vectors[1][search_index])
 
 
+class SlotExtractionTests(unittest.TestCase):
+    def test_numbers_text_and_fail_closed(self):
+        from context import OperationCard, ParameterSpec
+        from slots import extract_slots
+        card = OperationCard(
+            "films-by-year-and-category",
+            "List films whose year is in a range and whose genre matches.",
+            (
+                ParameterSpec("year_from", "int"),
+                ParameterSpec("year_to", "int"),
+                ParameterSpec("genre", "string"),
+            ),
+        )
+        extraction = extract_slots(
+            "1990年代のSF映画を教えて", card
+        )
+        self.assertEqual(extraction.values["year_from"].value, 1990)
+        self.assertEqual(extraction.values["year_to"].value, 1999)
+        self.assertEqual(extraction.values["genre"].value, "SF")
+        self.assertTrue(extraction.complete)
+        missing = extract_slots("最近の映画を教えて", card)
+        self.assertFalse(missing.complete)
+        self.assertTrue(missing.missing)
+
+    def test_demo_annotations_meet_the_slot_gate(self):
+        import json
+        from pathlib import Path
+        from real_catalogs import CATALOGS
+        import slot_eval
+        annotations = []
+        for line in (Path(__file__).parent / "demo_slot_annotations.jsonl").read_text(encoding="utf-8").splitlines():
+            if not line:
+                continue
+            row = json.loads(line)
+            row["context"] = CATALOGS[row["catalog"]].to_dict()
+            annotations.append(row)
+        report = slot_eval.evaluate(annotations)
+        self.assertGreaterEqual(report["exact"], 0.70)
+        self.assertGreaterEqual(report["complete"], 0.90)
+
+
 class RealCatalogTests(unittest.TestCase):
     def test_real_catalog_contexts_validate(self):
         from real_catalogs import CATALOGS
