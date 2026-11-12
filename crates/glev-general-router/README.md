@@ -26,8 +26,8 @@ cargo run -p glev-general-router --example parity
 
 The parity runner must report zero failures: operation/top-1 parity for every case, every
 probability within 1e-6, exact slot value/surface/character span/rule parity, missing/ambiguous
-parity, the OOS rule for the wild set, and the expected suite metrics within 1e-9 (threshold
-comparisons use a 1e-12 decision epsilon).
+parity, the OOS rule for the wild set, the expected suite metrics within 1e-9 (threshold
+comparisons use a 1e-12 decision epsilon), and the 50-operation clone scale top-1/top-5.
 
 ## Scope
 

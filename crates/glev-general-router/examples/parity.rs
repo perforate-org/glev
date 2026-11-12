@@ -12,6 +12,29 @@ use serde_json::{Value, json};
 
 const DECISION_EPSILON: f64 = 1e-12;
 
+fn expand_clone(context: &RoutingContext, operations: usize, seed: usize) -> RoutingContext {
+    let mut cards = context.operations.clone();
+    let original = context.operations.len();
+    let mut index = seed;
+    while cards.len() < operations {
+        let base = cards[index % original].clone();
+        let variant = index / original + 2;
+        cards.push(glev_general_router::OperationCard {
+            id: format!("{}-alt{variant}", base.id),
+            description: format!("{} Alternative variant {variant}.", base.description),
+            parameters: base.parameters,
+            result: base.result,
+        });
+        index += 1;
+    }
+    RoutingContext {
+        schema_version: context.schema_version,
+        graph: context.graph.clone(),
+        operations: cards,
+        abstain_option: context.abstain_option.clone(),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct PythonSlot {
     value: SlotLiteral,
@@ -424,6 +447,55 @@ fn main() {
             "oos_abstain",
             "selective_accuracy",
         ],
+    );
+
+    let synthetic_test = by_suite("synthetic", Some("test"));
+    let mut scale_correct = 0usize;
+    let mut scale_top5 = 0usize;
+    let mut scale_in_domain = 0usize;
+    for (index, case) in synthetic_test.iter().enumerate() {
+        if case.oos {
+            continue;
+        }
+        scale_in_domain += 1;
+        let expanded = expand_clone(&case.context, 50, index);
+        let expected_op = case.expected_op.as_deref().unwrap_or("none-of-these");
+        let (ordered, _) = router.predict(&case.question, &expanded);
+        let position = ordered
+            .iter()
+            .position(|id| id == expected_op)
+            .map(|position| position + 1)
+            .unwrap_or(ordered.len() + 1);
+        scale_correct += (position == 1) as usize;
+        scale_top5 += (position <= 5) as usize;
+    }
+    let scale_top1 = scale_correct as f64 / scale_in_domain.max(1) as f64;
+    let scale_top5_rate = scale_top5 as f64 / scale_in_domain.max(1) as f64;
+    report.check(
+        close(
+            scale_top1,
+            expected["metrics"]["scale_clone_50"]["top1"]
+                .as_f64()
+                .unwrap_or(f64::NAN),
+            1e-9,
+        ),
+        format!(
+            "scale_clone_50.top1: rust={scale_top1:.6} python={}",
+            expected["metrics"]["scale_clone_50"]["top1"]
+        ),
+    );
+    report.check(
+        close(
+            scale_top5_rate,
+            expected["metrics"]["scale_clone_50"]["top5"]
+                .as_f64()
+                .unwrap_or(f64::NAN),
+            1e-9,
+        ),
+        format!(
+            "scale_clone_50.top5: rust={scale_top5_rate:.6} python={}",
+            expected["metrics"]["scale_clone_50"]["top5"]
+        ),
     );
 
     let report_json = json!({

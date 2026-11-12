@@ -94,6 +94,19 @@
       "top3": 1.0,
       "top5": 1.0
     },
+    "scale_clone_50": {
+      "balanced": 0.5,
+      "coverage": 1.0,
+      "examples": 106,
+      "in_domain": 96,
+      "mrr": 0.9947916666666666,
+      "oos": 10,
+      "oos_abstain": 0.0,
+      "selective_accuracy": 0.9895833333333334,
+      "top1": 0.9895833333333334,
+      "top3": 1.0,
+      "top5": 1.0
+    },
     "slot_demo": {
       "complete": 0.9545454545454546,
       "exact": 0.9090909090909091,
