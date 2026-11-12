@@ -1,0 +1,88 @@
+{"domain": "legal", "expected_op": "cases-by-year-and-category", "lang": "en", "oos": false, "question": "I'm looking for constitutional cases from 1960 through 1975.", "slots": {"category": "constitutional", "year_from": 1960, "year_to": 1975}}
+{"domain": "legal", "expected_op": "cases-by-year-and-category", "lang": "ja", "oos": false, "question": "1980年代以降の刑事事件の判例を探したい。", "slots": {"category": "criminal", "year_from": 1980, "year_to": 2020}}
+{"domain": "legal", "expected_op": "cases-by-year-and-category", "lang": "en", "oos": false, "question": "Show me old civil cases decided before 1970.", "slots": {"category": "civil", "year_from": 1950, "year_to": 1970}}
+{"domain": "legal", "expected_op": "search-cases", "lang": "ja", "oos": false, "question": "プライバシーが争点になった判例を全文から拾いたい。", "slots": {"text": "privacy"}}
+{"domain": "legal", "expected_op": "search-cases", "lang": "en", "oos": false, "question": "Find case law discussing equal protection.", "slots": {"text": "equal protection"}}
+{"domain": "legal", "expected_op": "search-cases", "lang": "ja", "oos": false, "question": "言論の自由に触れた事件を検索して。", "slots": {"text": "free speech"}}
+{"domain": "legal", "expected_op": "similar-cases", "lang": "en", "oos": false, "question": "Roe v. Wade has a close analogue — what other cases are like it?", "slots": {"anchor": "Roe v. Wade"}}
+{"domain": "legal", "expected_op": "similar-cases", "lang": "ja", "oos": false, "question": "Brown v. Board に近い事件をもう少し見たい。", "slots": {"anchor": "Brown v. Board"}}
+{"domain": "legal", "expected_op": "similar-cases", "lang": "en", "oos": false, "question": "Cases in the same vein as Katz v. United States.", "slots": {"anchor": "Katz v. United States"}}
+{"domain": "legal", "expected_op": "common-judges", "lang": "ja", "oos": false, "question": "Warren と Brennan の両方が関わった事件は？", "slots": {"left": "Warren", "right": "Brennan"}}
+{"domain": "legal", "expected_op": "common-judges", "lang": "en", "oos": false, "question": "Which judge decided both Marbury v. Madison and Loving v. Virginia?", "slots": {"left": "Marbury v. Madison", "right": "Loving v. Virginia"}}
+{"domain": "legal", "expected_op": "common-judges", "lang": "ja", "oos": false, "question": "Stewart と Black の両名が担当した判例を挙げて。", "slots": {"left": "Stewart", "right": "Black"}}
+{"domain": "legal", "expected_op": "cites-reach", "lang": "en", "oos": false, "question": "Follow citations from Marbury v. Madison up to two steps.", "slots": {"hops": 2, "start": "Marbury v. Madison"}}
+{"domain": "legal", "expected_op": "cites-reach", "lang": "ja", "oos": false, "question": "Brown v. Board から引用を3段たどった先の判例。", "slots": {"hops": 3, "start": "Brown v. Board"}}
+{"domain": "legal", "expected_op": "cites-reach", "lang": "en", "oos": false, "question": "What lies two citation hops from Gideon v. Wainwright?", "slots": {"hops": 2, "start": "Gideon v. Wainwright"}}
+{"domain": "legal", "expected_op": "courts-readable-cases", "lang": "ja", "oos": false, "question": "District が閲覧できる privacy の判例は？", "slots": {"team": "District", "topic": "privacy"}}
+{"domain": "legal", "expected_op": "courts-readable-cases", "lang": "en", "oos": false, "question": "Which due process decisions are available to the Appellate court?", "slots": {"team": "Appellate", "topic": "due process"}}
+{"domain": "legal", "expected_op": "courts-readable-cases", "lang": "ja", "oos": false, "question": "Supreme Court のメンバーが読める言論事件を教えて。", "slots": {"team": "Supreme Court", "topic": "free speech"}}
+{"domain": "legal", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "What's the filing fee for a patent application?", "slots": {}}
+{"domain": "legal", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "Who is the current chief justice?", "slots": {}}
+{"domain": "legal", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "How do I appeal a parking ticket?", "slots": {}}
+{"domain": "legal", "expected_op": "none-of-these", "lang": "ja", "oos": true, "question": "契約トラブルの解決方法を教えて。", "slots": {}}
+{"domain": "travel", "expected_op": "cities-by-year-and-category", "lang": "en", "oos": false, "question": "I want coastal cities from the 2000s.", "slots": {"category": "coastal", "year_from": 2000, "year_to": 2009}}
+{"domain": "travel", "expected_op": "cities-by-year-and-category", "lang": "ja", "oos": false, "question": "1990年代の mountain な街を探している。", "slots": {"category": "mountain", "year_from": 1990, "year_to": 1999}}
+{"domain": "travel", "expected_op": "cities-by-year-and-category", "lang": "en", "oos": false, "question": "Which urban cities are from before 2005?", "slots": {"category": "urban", "year_from": 1990, "year_to": 2005}}
+{"domain": "travel", "expected_op": "search-cities", "lang": "ja", "oos": false, "question": "nightlife の話題が書かれた都市を検索して。", "slots": {"text": "nightlife"}}
+{"domain": "travel", "expected_op": "search-cities", "lang": "en", "oos": false, "question": "Find cities described as temple destinations.", "slots": {"text": "temples"}}
+{"domain": "travel", "expected_op": "search-cities", "lang": "ja", "oos": false, "question": "食について触れている街を探す。", "slots": {"text": "food"}}
+{"domain": "travel", "expected_op": "similar-cities", "lang": "en", "oos": false, "question": "Kyoto has a similar feel — what other cities are close?", "slots": {"anchor": "Kyoto"}}
+{"domain": "travel", "expected_op": "similar-cities", "lang": "ja", "oos": false, "question": "Osaka と雰囲気が似ている街は？", "slots": {"anchor": "Osaka"}}
+{"domain": "travel", "expected_op": "similar-cities", "lang": "en", "oos": false, "question": "Places like Sapporo.", "slots": {"anchor": "Sapporo"}}
+{"domain": "travel", "expected_op": "common-stations", "lang": "ja", "oos": false, "question": "Central と North の両方に停車する駅は？", "slots": {"left": "Central", "right": "North"}}
+{"domain": "travel", "expected_op": "common-stations", "lang": "en", "oos": false, "question": "Which stations serve both Kyoto and Osaka?", "slots": {"left": "Kyoto", "right": "Osaka"}}
+{"domain": "travel", "expected_op": "common-stations", "lang": "ja", "oos": false, "question": "Kobe と Nara の両方に乗り入れる駅を挙げて。", "slots": {"left": "Kobe", "right": "Nara"}}
+{"domain": "travel", "expected_op": "route_to-reach", "lang": "en", "oos": false, "question": "From Tokyo, what cities are within two route hops?", "slots": {"hops": 2, "start": "Tokyo"}}
+{"domain": "travel", "expected_op": "route_to-reach", "lang": "ja", "oos": false, "question": "Sapporo から路線を3つたどる。", "slots": {"hops": 3, "start": "Sapporo"}}
+{"domain": "travel", "expected_op": "route_to-reach", "lang": "en", "oos": false, "question": "Two connections from Fukuoka.", "slots": {"hops": 2, "start": "Fukuoka"}}
+{"domain": "travel", "expected_op": "regions-readable-cities", "lang": "ja", "oos": false, "question": "Kansai の人が読める food の街は？", "slots": {"team": "Kansai", "topic": "food"}}
+{"domain": "travel", "expected_op": "regions-readable-cities", "lang": "en", "oos": false, "question": "Which nature cities can Kanto access?", "slots": {"team": "Kanto", "topic": "nature"}}
+{"domain": "travel", "expected_op": "regions-readable-cities", "lang": "ja", "oos": false, "question": "Tohoku がアクセスできる nightlife の都市。", "slots": {"team": "Tohoku", "topic": "nightlife"}}
+{"domain": "travel", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "What's the population of Paris?", "slots": {}}
+{"domain": "travel", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "Book a flight to Osaka.", "slots": {}}
+{"domain": "travel", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "How long does the Shinkansen take?", "slots": {}}
+{"domain": "travel", "expected_op": "none-of-these", "lang": "ja", "oos": true, "question": "京都のおすすめホテルを教えて。", "slots": {}}
+{"domain": "organization", "expected_op": "projects-by-year-and-category", "lang": "en", "oos": false, "question": "Infrastructure projects from 2020 onward.", "slots": {"category": "infrastructure", "year_from": 2020, "year_to": 2025}}
+{"domain": "organization", "expected_op": "projects-by-year-and-category", "lang": "ja", "oos": false, "question": "2019年より前の analytics 案件を見たい。", "slots": {"category": "analytics", "year_from": 2018, "year_to": 2019}}
+{"domain": "organization", "expected_op": "projects-by-year-and-category", "lang": "en", "oos": false, "question": "Which security projects started between 2021 and 2023?", "slots": {"category": "security", "year_from": 2021, "year_to": 2023}}
+{"domain": "organization", "expected_op": "search-projects", "lang": "ja", "oos": false, "question": "migration に関するプロジェクトを検索。", "slots": {"text": "migration"}}
+{"domain": "organization", "expected_op": "search-projects", "lang": "en", "oos": false, "question": "Find projects whose description mentions onboarding.", "slots": {"text": "onboarding"}}
+{"domain": "organization", "expected_op": "search-projects", "lang": "ja", "oos": false, "question": "コスト削減についての案件を探して。", "slots": {"text": "cost reduction"}}
+{"domain": "organization", "expected_op": "similar-projects", "lang": "en", "oos": false, "question": "Projects similar to Atlas.", "slots": {"anchor": "Atlas"}}
+{"domain": "organization", "expected_op": "similar-projects", "lang": "ja", "oos": false, "question": "Beacon に近いプロジェクトは？", "slots": {"anchor": "Beacon"}}
+{"domain": "organization", "expected_op": "similar-projects", "lang": "en", "oos": false, "question": "Something like Cascade.", "slots": {"anchor": "Cascade"}}
+{"domain": "organization", "expected_op": "common-employees", "lang": "ja", "oos": false, "question": "Ada と Grace の両方が担当する案件。", "slots": {"left": "Ada", "right": "Grace"}}
+{"domain": "organization", "expected_op": "common-employees", "lang": "en", "oos": false, "question": "Which employees own both Atlas and Delta?", "slots": {"left": "Atlas", "right": "Delta"}}
+{"domain": "organization", "expected_op": "common-employees", "lang": "ja", "oos": false, "question": "Alan と Barbara の両方が関わるプロジェクト。", "slots": {"left": "Alan", "right": "Barbara"}}
+{"domain": "organization", "expected_op": "depends_on-reach", "lang": "en", "oos": false, "question": "What does Atlas depend on within two levels?", "slots": {"hops": 2, "start": "Atlas"}}
+{"domain": "organization", "expected_op": "depends_on-reach", "lang": "ja", "oos": false, "question": "Grove からの依存を3段たどる。", "slots": {"hops": 3, "start": "Grove"}}
+{"domain": "organization", "expected_op": "depends_on-reach", "lang": "en", "oos": false, "question": "Two dependency steps from Harbor.", "slots": {"hops": 2, "start": "Harbor"}}
+{"domain": "organization", "expected_op": "teams-readable-projects", "lang": "ja", "oos": false, "question": "Data チームが読める migration 案件は？", "slots": {"team": "Data", "topic": "migration"}}
+{"domain": "organization", "expected_op": "teams-readable-projects", "lang": "en", "oos": false, "question": "Which reliability projects can Security access?", "slots": {"team": "Security", "topic": "reliability"}}
+{"domain": "organization", "expected_op": "teams-readable-projects", "lang": "ja", "oos": false, "question": "Platform がアクセスできる onboarding の案件。", "slots": {"team": "Platform", "topic": "onboarding"}}
+{"domain": "organization", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "What's the company's revenue?", "slots": {}}
+{"domain": "organization", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "Who is the CEO?", "slots": {}}
+{"domain": "organization", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "How many vacation days do employees get?", "slots": {}}
+{"domain": "organization", "expected_op": "none-of-these", "lang": "ja", "oos": true, "question": "社員食堂のメニューを教えて。", "slots": {}}
+{"domain": "movies", "expected_op": "films-by-year-and-category", "lang": "en", "oos": false, "question": "Science fiction films from the 1980s.", "slots": {"category": "science fiction", "year_from": 1980, "year_to": 1989}}
+{"domain": "movies", "expected_op": "films-by-year-and-category", "lang": "ja", "oos": false, "question": "2000年以降のドラマ映画を見たい。", "slots": {"category": "drama", "year_from": 2000, "year_to": 2025}}
+{"domain": "movies", "expected_op": "films-by-year-and-category", "lang": "en", "oos": false, "question": "Action movies released between 1995 and 2005.", "slots": {"category": "action", "year_from": 1995, "year_to": 2005}}
+{"domain": "movies", "expected_op": "search-films", "lang": "ja", "oos": false, "question": "宇宙探険を扱った作品を検索。", "slots": {"text": "space exploration"}}
+{"domain": "movies", "expected_op": "search-films", "lang": "en", "oos": false, "question": "Find movies that deal with artificial intelligence.", "slots": {"text": "artificial intelligence"}}
+{"domain": "movies", "expected_op": "search-films", "lang": "ja", "oos": false, "question": "サムライが出てくる映画を本文から探す。", "slots": {"text": "samurai"}}
+{"domain": "movies", "expected_op": "similar-films", "lang": "en", "oos": false, "question": "Movies like Arrival.", "slots": {"anchor": "Arrival"}}
+{"domain": "movies", "expected_op": "similar-films", "lang": "ja", "oos": false, "question": "Spirited Away に似た作品は？", "slots": {"anchor": "Spirited Away"}}
+{"domain": "movies", "expected_op": "similar-films", "lang": "en", "oos": false, "question": "Something in the vein of Blade Runner.", "slots": {"anchor": "Blade Runner"}}
+{"domain": "movies", "expected_op": "common-people", "lang": "ja", "oos": false, "question": "Toshiro と Akira の両方が出演した作品。", "slots": {"left": "Toshiro", "right": "Akira"}}
+{"domain": "movies", "expected_op": "common-people", "lang": "en", "oos": false, "question": "Which actors appear in both Seven Samurai and Yojimbo?", "slots": {"left": "Seven Samurai", "right": "Yojimbo"}}
+{"domain": "movies", "expected_op": "common-people", "lang": "ja", "oos": false, "question": "Harrison と Keanu の両方が出ている映画。", "slots": {"left": "Harrison", "right": "Keanu"}}
+{"domain": "movies", "expected_op": "sequel_of-reach", "lang": "en", "oos": false, "question": "Sequel steps from The Matrix, up to two.", "slots": {"hops": 2, "start": "The Matrix"}}
+{"domain": "movies", "expected_op": "sequel_of-reach", "lang": "ja", "oos": false, "question": "Spirited Away から続編を2段たどる。", "slots": {"hops": 2, "start": "Spirited Away"}}
+{"domain": "movies", "expected_op": "sequel_of-reach", "lang": "en", "oos": false, "question": "Two sequel links from Seven Samurai.", "slots": {"hops": 2, "start": "Seven Samurai"}}
+{"domain": "movies", "expected_op": "teams-readable-films", "lang": "ja", "oos": false, "question": "Archive が読める samurai 映画。", "slots": {"team": "Archive", "topic": "samurai"}}
+{"domain": "movies", "expected_op": "teams-readable-films", "lang": "en", "oos": false, "question": "Which time travel films can Editorial access?", "slots": {"team": "Editorial", "topic": "time travel"}}
+{"domain": "movies", "expected_op": "teams-readable-films", "lang": "ja", "oos": false, "question": "Platform がアクセスできる AI 映画は？", "slots": {"team": "Platform", "topic": "artificial intelligence"}}
+{"domain": "movies", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "Who directed Spirited Away?", "slots": {}}
+{"domain": "movies", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "What's the box office gross of The Matrix?", "slots": {}}
+{"domain": "movies", "expected_op": "none-of-these", "lang": "en", "oos": true, "question": "Where can I stream Arrival?", "slots": {}}
+{"domain": "movies", "expected_op": "none-of-these", "lang": "ja", "oos": true, "question": "おすすめの映画館を教えて。", "slots": {}}

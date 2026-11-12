@@ -92,14 +92,42 @@ collapses to 35.4%, below the lexical control, and its failures are the expected
 (see `data/reranker-report.json`). A real-user paraphrase gate remains mandatory before trusting
 the number.
 
+## Real-paraphrase gate (slice 2b)
+
+`real_paraphrase.jsonl` is a hand-authored, template-independent gate: 88 questions across four
+domains (legal, travel, organization, movies), mixed Japanese/English, with 16 OOS questions. It is
+never used for training or threshold tuning. Organization/movies calibrate the real abstain
+threshold; legal/travel are the untouched real test domains.
+
+```sh
+python3 gate.py --seed 7 --out data/gate-report.json
+```
+
+| Arm | real test top-1 | top-5 | coverage | selective accuracy | OOS abstain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| lexical | 36.1% | 88.9% | 33.3% | 66.7% | 100% |
+| schema-free reranker | 33.3% | 94.4% | 33.3% | 33.3% | 100% |
+| **schema-conditioned reranker** | **50.0%** | **94.4%** | 44.4% | 75.0% | **100%** |
+| random | 15.3% | — | — | — | — |
+
+Real test = 44 in-domain questions; 8 OOS. This is the decisive result: the synthetic 100% does
+**not** transfer. Schema conditioning still helps over lexical (+13.9 points top-1), but the
+feature model confuses operations that share entity names (range/search questions predicted as
+`common-*`) and Japanese phrasing is weaker. The threshold calibrated on synthetic dev yields only
+11.1% coverage (all correct but almost nothing covered); calibrating on real organization/movies
+raises coverage to 44.4%.
+
 ### Failure modes
 
 - Lexical: unseen phrasings drop from the original 83.3% to 52.1%; the remaining errors are the
   original text-search vs range/category tie plus question words that do not appear in any card.
 - Schema-free: it overfits train-domain vocabulary and predicts `similar-*` for range, search and
   access questions; held-out top-1 is 37.5% (legal) / 33.3% (travel).
-- Schema-conditioned: no held-out failures; the risk is cue-list overfitting, which the real-data
-  gate must test rather than this synthetic set.
+- Schema-conditioned (synthetic): no held-out failures; this was cue-list overfitting, confirmed by
+  the real gate.
+- Real gate: schema-conditioned errors concentrate on entity-bearing questions (range/search
+  mistaken for `common-*`) and on Japanese phrasing. The next model slice must train/validate on
+  independently written paraphrases, not template variants.
 
 Generated `data/` files are git-ignored.
 

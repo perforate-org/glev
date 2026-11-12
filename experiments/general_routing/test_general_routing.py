@@ -221,5 +221,21 @@ class RerankerTests(unittest.TestCase):
         self.assertGreater(report["schema_conditioned"]["test"]["oos_abstain"], 0.9)
 
 
+
+    def test_real_paraphrase_gate_is_independent_of_templates(self) -> None:
+        from gate import load_gate
+        from generate import generate_examples
+
+        gate = load_gate()
+        self.assertEqual(len(gate), 88)
+        self.assertEqual(len({row["domain"] for row in gate}), 4)
+        self.assertEqual(sum(row["split"] == "real_dev" for row in gate), 44)
+        self.assertEqual(sum(row["split"] == "real_test" for row in gate), 44)
+        synthetic = {row["question"] for row in generate_examples(seed=7)}
+        self.assertTrue({row["question"] for row in gate}.isdisjoint(synthetic))
+        for row in gate:
+            self.assertIn(row["expected_op"], [card["id"] for card in row["context"]["operations"]] + ["none-of-these"])
+            self.assertIn(row["lang"], {"en", "ja"})
+
 if __name__ == "__main__":
     unittest.main()
