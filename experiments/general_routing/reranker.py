@@ -195,10 +195,20 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=Path(__file__).parent / "data/examples.jsonl")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--epochs", type=int, default=400)
+    parser.add_argument(
+        "--extra-train",
+        type=Path,
+        default=Path(__file__).parent / "data/real_style_train.jsonl",
+    )
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     rows = load_rows(args.data)
     train_rows = [row for row in rows if row["split"] == "train"]
+    if args.extra_train.exists():
+        extra = load_rows(args.extra_train)
+        for row in extra:
+            row["split"] = "train"
+        train_rows.extend(extra)
     reports = {}
     for mode in ("schema_free", "schema_conditioned"):
         dataset = build_dataset(train_rows, mode)

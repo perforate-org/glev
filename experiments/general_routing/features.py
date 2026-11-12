@@ -1,8 +1,9 @@
-"""Named features for the schema-conditioned operation reranker.
+"""Named features for the schema/catalog-conditioned operation reranker.
 
-The feature set is intentionally transparent and generic: it must work on unseen domains and unseen
-wording, so every cue is keyed by the operation-card contract (parameter names/types, description
-phrasing), never by a generated domain name or operation id.
+The feature set must generalise across operation catalogs, so every cue is keyed by the generic
+operation *shape* (filter, search, similar, shared, reach, access) and by the card's parameter
+contract, never by a generated domain name or operation id. Japanese and English cues are separate
+inputs so the same weights can serve both languages.
 """
 
 from __future__ import annotations
@@ -16,65 +17,89 @@ from evaluate import build_scores, tokens
 YEAR = re.compile(r"(?:19|20)\d{2}")
 DECADE = re.compile(r"(?:19|20)\d{2}年代")
 NUMBER = re.compile(r"\b\d+\b")
-RANGE_WORDS = ("between", "from", "through", "since", "after", "before", "年", "年代", "以降",
-               "以前", "から", "まで", "〜", "～")
+RANGE_WORDS = (
+    "between", "from", "through", "since", "after", "before", "released", "recent", "old",
+    "new", "年", "年代", "以降", "以前", "から", "まで", "〜", "～", "最近", "古い", "新しい",
+)
 
-# Cues are generic question words associated with a parameter contract name.
 PARAMETER_CUES: dict[str, set[str]] = {
     "year_from": {"between", "from", "through", "since", "after", "before", "released", "year"},
     "year_to": {"between", "to", "through", "before", "year"},
     "category": {"category", "genre", "type", "kind", "in"},
     "text": {"about", "mention", "mentions", "description", "talk", "search", "keyword", "show"},
     "anchor": {"similar", "resemble", "like", "close", "similarity"},
+    "query": {"search", "about", "mention", "text", "keyword", "similar", "read", "access"},
     "left": {"both", "common", "shared", "link", "and"},
     "right": {"both", "common", "shared", "link", "and"},
-    "start": {"starting", "from", "reachable", "reach", "follow", "downstream", "via"},
-    "hops": {"hops", "hop", "depth", "steps", "within"},
+    "from": {"between", "from", "through", "since", "after", "before", "year", "path", "shortest"},
+    "to": {"between", "to", "through", "before", "year", "path", "shortest"},
+    "start": {"starting", "from", "reachable", "reach", "follow", "downstream", "via", "citation"},
+    "hops": {"hops", "hop", "depth", "steps", "within", "levels", "layers"},
+    "depth": {"depth", "levels", "layers", "hops", "steps"},
     "topic": {"about", "on", "topic", "mention"},
     "team": {"team", "read", "readable", "accessible", "can"},
+    "a": {"both", "common", "shared", "link", "and"},
+    "b": {"both", "common", "shared", "link", "and"},
+    "genre": {"category", "genre", "type", "kind", "in"},
 }
 
-# Japanese cues are matched as substrings because the tokenizer keeps CJK characters separate.
 JA_PARAMETER_CUES: dict[str, tuple[str, ...]] = {
-    "year_from": ("年", "年代", "以降", "以前", "から", "〜", "～"),
+    "year_from": ("年", "年代", "以降", "以前", "から", "〜", "～", "最近", "古い", "新しい"),
     "year_to": ("年", "年代", "まで", "以前", "〜", "～"),
     "category": ("ジャンル", "カテゴリ", "種類"),
-    "text": ("検索", "本文", "全文", "含む", "書か", "話題", "について", "触れ"),
-    "anchor": ("似", "近い", "雰囲気", "同様", "っぽ"),
-    "left": ("両方", "共通", "どちらも", "関わ"),
-    "right": ("両方", "共通", "どちらも", "関わ"),
-    "start": ("から", "起点", "到達", "たど"),
-    "hops": ("ホップ", "段", "回", "以内"),
+    "genre": ("ジャンル", "カテゴリ", "種類"),
+    "text": ("検索", "本文", "全文", "含む", "書か", "話題", "について", "触れ", "出てくる", "舞台"),
+    "query": ("検索", "本文", "全文", "含む", "書か", "話題", "について", "触れ", "似", "読め"),
+    "anchor": ("似", "近い", "雰囲気", "同様", "っぽ", "みたい"),
+    "left": ("両方", "共通", "どちらも", "関わ", "一緒"),
+    "right": ("両方", "共通", "どちらも", "関わ", "一緒"),
+    "from": ("から", "起点", "間", "最短", "道筋"),
+    "to": ("まで", "間", "最短", "道筋"),
+    "start": ("から", "起点", "到達", "たど", "引用", "参考文献", "リンク"),
+    "hops": ("ホップ", "段", "回", "以内", "階層", "レベル", "深さ"),
+    "depth": ("階層", "レベル", "深さ", "段"),
     "topic": ("について", "話題", "関する", "触れ"),
     "team": ("チーム", "読め", "閲覧", "アクセス", "メンバー"),
-}
-JA_SHAPE_CUES: dict[str, tuple[str, ...]] = {
-    "similar": ("似", "近い", "雰囲気", "同様", "っぽ"),
-    "shared": ("両方", "共通", "どちらも", "関わ"),
-    "reach": ("到達", "たど", "ホップ", "段", "回", "経由"),
-    "access": ("読め", "閲覧", "アクセス", "メンバー", "チーム"),
-    "search": ("検索", "本文", "全文", "含む", "書か", "話題", "について", "触れ"),
-    "filter": ("年", "年代", "以降", "以前", "ジャンル", "カテゴリ", "〜", "～"),
+    "a": ("両方", "共通", "どちらも", "関わ", "一緒"),
+    "b": ("両方", "共通", "どちらも", "関わ", "一緒"),
 }
 
-# Description phrases that identify a structural operation shape.
 SHAPE_CUES: dict[str, set[str]] = {
-    "similar": {"similar", "resemble", "like", "close"},
-    "shared": {"both", "common", "shared", "link", "two"},
-    "reach": {"reach", "reachable", "path", "hop", "depth", "downstream", "follow"},
-    "access": {"read", "readable", "access", "team", "member"},
-    "search": {"search", "text", "mention", "description", "about", "talk", "keyword"},
-    "filter": {"year", "category", "genre", "range", "filter", "released"},
+    "similar": {"similar", "resemble", "like", "close", "analogue", "vein"},
+    "shared": {"both", "common", "shared", "link", "two", "connect"},
+    "reach": {"reach", "reachable", "path", "hop", "depth", "downstream", "follow", "chain",
+              "citation", "references", "levels", "layers", "shortest"},
+    "access": {"read", "readable", "access", "accessible", "team", "member", "allowed"},
+    "search": {"search", "text", "mention", "description", "about", "talk", "keyword", "full-text"},
+    "filter": {"year", "category", "genre", "range", "filter", "released", "decade", "recent"},
+    "path": {"shortest", "path", "between", "chain", "minimum", "connect"},
 }
 
-# Generic question cues for structural shapes.
 QUESTION_CUES: dict[str, set[str]] = {
-    "similar": {"similar", "resemble", "like", "close"},
-    "shared": {"both", "common", "shared", "link", "and"},
-    "reach": {"reach", "reachable", "path", "hop", "hops", "depth", "downstream", "via", "through", "within"},
-    "access": {"read", "readable", "access", "accessible", "team", "can"},
-    "search": {"about", "mention", "mentions", "description", "talk", "search", "keyword", "show"},
-    "filter": {"between", "from", "through", "released", "year", "category", "genre", "in"},
+    "similar": {"similar", "resemble", "like", "close", "analogue", "vein", "feel"},
+    "shared": {"both", "common", "shared", "link", "and", "cast", "appear", "together"},
+    "reach": {"reach", "reaches", "reachable", "path", "hop", "hops", "depth", "downstream",
+              "via", "through", "within", "above", "edges", "from", "citation", "citations",
+              "references", "chain", "levels", "layers", "follow", "trace", "series", "sequel"},
+    "access": {"read", "readable", "accessible", "team", "can", "available", "allowed", "permission"},
+    "search": {"about", "mention", "mentions", "description", "talk", "search", "keyword",
+               "show", "discussing", "covers", "whose"},
+    "filter": {"between", "from", "through", "released", "year", "category", "genre", "in",
+               "recent", "old", "new", "decade", "period"},
+    "path": {"shortest", "minimum", "between", "connect"},
+}
+
+JA_SHAPE_CUES: dict[str, tuple[str, ...]] = {
+    "similar": ("似", "近い", "雰囲気", "同様", "っぽ", "みたい", "ような"),
+    "shared": ("両方", "共通", "どちらも", "関わ", "一緒", "共演", "つながり"),
+    "reach": ("到達", "たど", "ホップ", "段", "回", "経由", "引用", "参考文献", "リンク",
+              "階層", "レベル", "深さ", "先", "続編", "シリーズ", "順番", "出発点"),
+    "access": ("読め", "閲覧", "アクセス", "メンバー", "チーム", "見られ", "公開"),
+    "search": ("検索", "本文", "全文", "含む", "書か", "話題", "について", "触れ", "出てくる",
+               "舞台", "登場", "話", "内容"),
+    "filter": ("年", "年代", "以降", "以前", "ジャンル", "カテゴリ", "〜", "～", "最近",
+               "古い", "新しい", "ホラー", "アクション", "ドラマ"),
+    "path": ("最短", "道筋", "結ぶ", "間", "つなぐ"),
 }
 
 
@@ -90,7 +115,6 @@ FEATURES: tuple[FeatureSpec, ...] = (
     FeatureSpec("description_overlap", True),
     FeatureSpec("id_overlap", True),
     FeatureSpec("question_len", True),
-    FeatureSpec("card_len", True),
     FeatureSpec("numeric_cue", True),
     FeatureSpec("year_cue", True),
     FeatureSpec("decade_cue", True),
@@ -99,17 +123,22 @@ FEATURES: tuple[FeatureSpec, ...] = (
     FeatureSpec("parameter_name_overlap", False),
     FeatureSpec("parameter_cue_coverage", False),
     FeatureSpec("parameter_cue_count", False),
+    FeatureSpec("ja_parameter_cue_coverage", False),
     FeatureSpec("has_year_parameter", False),
     FeatureSpec("year_interaction", False),
-    FeatureSpec("shape_similar", False),
-    FeatureSpec("shape_shared", False),
-    FeatureSpec("shape_reach", False),
-    FeatureSpec("shape_access", False),
-    FeatureSpec("shape_search", False),
-    FeatureSpec("shape_filter", False),
-    FeatureSpec("ja_shape_hit", False),
-    FeatureSpec("ja_parameter_cue_coverage", False),
-    FeatureSpec("parameter_count", False),
+    FeatureSpec("shape_match_similar", False),
+    FeatureSpec("shape_match_shared", False),
+    FeatureSpec("shape_match_reach", False),
+    FeatureSpec("shape_match_access", False),
+    FeatureSpec("shape_match_search", False),
+    FeatureSpec("shape_match_filter", False),
+    FeatureSpec("shape_match_path", False),
+    FeatureSpec("parameter_match_range", False),
+    FeatureSpec("parameter_match_text", False),
+    FeatureSpec("parameter_match_anchor", False),
+    FeatureSpec("parameter_match_path", False),
+    FeatureSpec("parameter_match_reach", False),
+    FeatureSpec("parameter_match_access", False),
 )
 FEATURE_NAMES = tuple(spec.name for spec in FEATURES)
 SCHEMA_FREE_NAMES = tuple(spec.name for spec in FEATURES if spec.schema_free)
@@ -136,6 +165,32 @@ def schema_words(context: RoutingContext) -> set[str]:
     return words
 
 
+def _parameter_shape(card: OperationCard) -> dict[str, float]:
+    names = {parameter.name for parameter in card.parameters}
+    types = {parameter.name: parameter.type for parameter in card.parameters}
+    size = len(card.parameters)
+    has_range = bool(names & {"year_from", "year_to"}) or (
+        {"from", "to"} <= names and all(types.get(name) == "int" for name in ("from", "to"))
+    )
+    has_text = bool(names & {"text", "query"})
+    has_anchor = bool(names & {"anchor"})
+    two_entities = size >= 2 and sum(types.get(name) == "string" for name in names) >= 2
+    has_reach = bool(names & {"start", "hops", "depth"}) or ("from" in names and "to" not in names)
+    has_path = (
+        {"from", "to"} <= names
+        and all(types.get(name) in {"string", "any"} for name in ("from", "to"))
+    ) or "shortest" in card.description.lower() or "path" in card.description.lower()
+    has_access = bool(names & {"team", "topic"})
+    return {
+        "parameter_shape_range": float(has_range),
+        "parameter_shape_text": float(has_text),
+        "parameter_shape_anchor": float(has_anchor),
+        "parameter_shape_reach": float(has_reach),
+        "parameter_shape_path": float(has_path),
+        "parameter_shape_access": float(has_access),
+    }
+
+
 def extract(
     question: str,
     context: RoutingContext,
@@ -147,11 +202,11 @@ def extract(
     question_tokens = set(tokens(question))
     card_tokens = set(tokens(f"{card.id} {card.description}"))
     description_tokens = set(tokens(card.description))
+    lowered = question.lower()
     parameter_tokens = set()
     cue_hits = 0
     ja_cue_hits = 0
     cue_total = 0
-    lowered = question.lower()
     for parameter in card.parameters:
         parameter_tokens.update(tokens(parameter.name))
         cues = PARAMETER_CUES.get(parameter.name, set(tokens(parameter.name)))
@@ -160,21 +215,20 @@ def extract(
         ja_cue_hits += int(
             any(cue in lowered for cue in JA_PARAMETER_CUES.get(parameter.name, ()))
         )
-    shape_values = {}
-    ja_shape_hits = 0
+    question_shape = {}
+    card_shape = {}
     for shape, cues in SHAPE_CUES.items():
-        question_cue = _has_cue(question_tokens, QUESTION_CUES[shape])
-        ja_question_cue = any(cue in lowered for cue in JA_SHAPE_CUES[shape])
-        ja_shape_hits += int(ja_question_cue)
-        description_cue = _has_cue(description_tokens, cues)
-        shape_values[shape] = float((question_cue or ja_question_cue) and description_cue)
+        question_shape[shape] = float(
+            _has_cue(question_tokens, QUESTION_CUES[shape])
+            or any(cue in lowered for cue in JA_SHAPE_CUES[shape])
+        )
+        card_shape[shape] = float(_has_cue(description_tokens, cues))
     year_cue = float(bool(YEAR.search(question)))
     decade_cue = float(bool(DECADE.search(question)))
     range_cue = float(
         bool(YEAR.search(question) or DECADE.search(question))
         and any(word in lowered for word in RANGE_WORDS)
     )
-    numbers = NUMBER.findall(question)
     has_year_parameter = float(
         any(parameter.name in {"year_from", "year_to"} for parameter in card.parameters)
     )
@@ -184,8 +238,7 @@ def extract(
         "description_overlap": _overlap(question_tokens, description_tokens, len(question_tokens)),
         "id_overlap": _overlap(question_tokens, set(tokens(card.id)), len(question_tokens)),
         "question_len": min(1.0, len(question_tokens) / 16.0),
-        "card_len": min(1.0, len(card_tokens) / 24.0),
-        "numeric_cue": min(1.0, len(numbers) / 2.0),
+        "numeric_cue": min(1.0, len(NUMBER.findall(question)) / 2.0),
         "year_cue": year_cue,
         "decade_cue": decade_cue,
         "range_cue": range_cue,
@@ -197,17 +250,19 @@ def extract(
         ),
         "parameter_cue_coverage": cue_hits / cue_total if cue_total else 0.0,
         "parameter_cue_count": min(1.0, cue_hits / 2.0),
+        "ja_parameter_cue_coverage": ja_cue_hits / cue_total if cue_total else 0.0,
         "has_year_parameter": has_year_parameter,
         "year_interaction": year_cue * has_year_parameter,
-        "shape_similar": shape_values["similar"],
-        "shape_shared": shape_values["shared"],
-        "shape_reach": shape_values["reach"],
-        "shape_access": shape_values["access"],
-        "shape_search": shape_values["search"],
-        "shape_filter": shape_values["filter"],
-        "ja_shape_hit": min(1.0, ja_shape_hits / 3.0),
-        "ja_parameter_cue_coverage": ja_cue_hits / cue_total if cue_total else 0.0,
-        "parameter_count": min(1.0, len(card.parameters) / 3.0),
+        **{
+            f"shape_match_{shape}": question_shape[shape] * card_shape[shape]
+            for shape in SHAPE_CUES
+        },
+        **{
+            f"parameter_match_{name.removeprefix('parameter_shape_')}": value
+            * question_shape[{"range": "filter", "text": "search", "anchor": "similar",
+                              "path": "path", "reach": "reach", "access": "access"}[name.removeprefix("parameter_shape_")]]
+            for name, value in _parameter_shape(card).items()
+        },
     }
     if mode == "schema_free":
         return {name: values[name] for name in SCHEMA_FREE_NAMES}

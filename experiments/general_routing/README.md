@@ -68,9 +68,10 @@ python3 reranker.py --seed 7 --out data/reranker-report.json
 `evaluate.py` is the lexical control: idf-weighted token overlap between the question and the
 rendered operation card, with an abstain threshold tuned on dev.
 
-`features.py` builds 21 named features from `(question, context, operation card)`: lexical overlap,
-card shape, parameter-name/type cues, schema-label overlap and question-cue interactions. The
-schema-free ablation keeps only bias, lexical, description/id overlap, lengths and numeric cues.
+`features.py` builds 29 named features from `(question, context, operation card)`: lexical overlap,
+question/card shape matches, parameter-name/type cues, parameter-shape interactions, schema-label
+overlap and numeric/range cues. The schema-free ablation keeps only bias, lexical,
+description/id overlap, length and numeric cues.
 `reranker.py` trains a softmax conditional-logit model by gradient descent on the train domains only
 (fixed seed, L2); it does not special-case generated domain or operation names.
 
@@ -111,18 +112,58 @@ Measured with seed 7, 600 epochs, real-dev threshold calibration:
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | real-test (44) | lexical | 36.1% | 88.9% | 33.3% | 66.7% | 100% |
 | real-test (44) | schema-free | 33.3% | 94.4% | 33.3% | 33.3% | 100% |
-| **real-test (44)** | **schema-conditioned** | **88.9%** | **100%** | **77.8%** | **100%** | **100%** |
-| holdout (28) | schema-conditioned | **100%** | **100%** | **87.5%** | **100%** | **100%** |
+| **real-test (44)** | **schema-conditioned** | **86.1%** | **100%** | **94.4%** | **91.2%** | **100%** |
+| holdout (28) | schema-conditioned | **100%** | **100%** | **100%** | **100%** | **100%** |
 
-- Japanese real-test top-1: **100%** (20/20); English: 77.8% (18/24).
-- The two remaining real-test errors are English `search` vs `cites-reach` and `similar` vs
-  `courts-readable`, both entity-bearing paraphrases with no direct card-word overlap.
+- Japanese real-test top-1: **94.4%** (19/20); English: 77.8% (18/24).
+- The remaining real-test errors are English entity-bearing paraphrases whose only lexical anchor
+  is the entity name; they fall into `search`/`similar` vs `reach`/`access` confusions.
 - The 100% holdout is a small, same-author sample; it is **not** independent user traffic. The
   honest reading is that the mechanism now clears the fixed gate, not that it generalizes to
   production language.
 
 The gate is not regenerated or edited. The threshold boundary treats a score equal to the threshold
 as abstain, so the 0.243 dev OOS floor cannot leak through a strict `<` comparison.
+
+## Real demo catalogs (evaluation-only)
+
+`real_catalogs.py` mirrors the checked-in `demo/movies` and `demo/knowledge` graph types and
+prepared-query catalogs. Their questions are **human-authored evaluation data**, never training
+data:
+- movie: `demo/movies/eval/routing.jsonl` (28 questions; 20 in-domain, 8 OOS);
+- knowledge: `demo/knowledge/eval/routing/blind-2026-11-09.jsonl` (60 questions; 52 in-domain,
+  8 OOS).
+
+Each catalog is split by original order into even/odd **dev/test** (in-domain and OOS alike). The
+reranker trains on the synthetic plus paraphrase corpora and calibrates its abstain threshold on
+the catalog's dev half only. `schema_conditioned_rule` adds the strong OOS rule in
+`abstain_gate.py`: unsupported write/admin/meta questions and arithmetic abstain before routing.
+The rule is hand-authored (not a learned gate), so this is a **catalog-transfer check**, not a
+production claim.
+
+```sh
+python3 real_catalog_eval.py \
+  --movie-eval /path/to/gleaph/demo/movies/eval/routing.jsonl \
+  --knowledge-blind /path/to/gleaph/demo/knowledge/eval/routing/blind-2026-11-09.jsonl \
+  --out data/real-catalog-report.json
+```
+
+Measured seed 7, 800 epochs:
+
+| Catalog / split | Arm | top-1 | top-5 | coverage | selective | OOS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| movie test (14: 10 in-domain + 4 OOS) | lexical | 20.0% | 100% | 0% | 0% | 100% |
+| movie test | schema-conditioned | 80.0% | 100% | 100% | 80.0% | 100% |
+| movie test | + strong OOS rule | **80.0%** | **100%** | **100%** | **80.0%** | **100%** |
+| knowledge test (30: 26 in-domain + 4 OOS) | lexical | 50.0% | 100% | 9.1% | 50.0% | 100% |
+| knowledge test | schema-conditioned | 90.9% | 100% | 95.5% | 90.5% | 75.0% |
+| knowledge test | + strong OOS rule | **90.9%** | **100%** | **100%** | **90.9%** | **100%** |
+
+Remaining errors (2/10 and 2/26): `学校が舞台の作品は？`→`similar-films`, `海の話の映画を検索したい`→`similar-films`,
+`... RELATED_TO path reaches Federation ...`→`shortest-path`, and an access question with `permissions`
+→`document-text-search`. They are the next data/feature targets; the rule specifically avoids
+treating the word `permissions` as OOS, which is why it does not fire on the in-domain access
+question.
 
 ## Commands
 
@@ -134,6 +175,8 @@ python3 evaluate.py --seed 7 --out data/report.json
 python3 reranker.py --seed 7 --out data/reranker-report.json
 python3 gate.py --seed 7 --out data/gate-report.json
 python3 gate.py --gate-file real_paraphrase_holdout.jsonl --seed 7 --out data/holdout-report.json
+python3 real_catalog_eval.py --movie-eval /path/to/gleaph/demo/movies/eval/routing.jsonl \
+  --knowledge-blind /path/to/gleaph/demo/knowledge/eval/routing/blind-2026-11-09.jsonl
 python3 -m unittest discover -s . -p 'test_*.py' -v
 ```
 

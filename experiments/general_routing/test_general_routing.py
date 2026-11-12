@@ -186,9 +186,26 @@ class FeatureTests(unittest.TestCase):
         _, text_vectors = features.context_features("Find films about time travel.", context)
         names = list(features.FEATURE_NAMES)
         range_index = names.index("year_interaction")
-        search_index = names.index("shape_search")
+        search_index = names.index("shape_match_search")
         self.assertGreater(range_vectors[0][range_index], text_vectors[0][range_index])
         self.assertGreater(text_vectors[1][search_index], range_vectors[1][search_index])
+
+
+class RealCatalogTests(unittest.TestCase):
+    def test_real_catalog_contexts_validate(self):
+        from real_catalogs import CATALOGS
+        self.assertEqual(set(CATALOGS), {"movie", "knowledge"})
+        for context in CATALOGS.values():
+            self.assertTrue(context.operations)
+
+    def test_strong_oos_rule(self):
+        from abstain_gate import rule_abstain
+        self.assertTrue(rule_abstain("Delete the Vector search document."))
+        self.assertTrue(rule_abstain("What is 2 + 2 times 10?"))
+        self.assertTrue(rule_abstain("今日の天気は？"))
+        self.assertFalse(rule_abstain(
+            "Under Platform permissions, show documents similar to Vector search."))
+        self.assertFalse(rule_abstain("1990年代のSF映画を教えて"))
 
 
 class RerankerTests(unittest.TestCase):
@@ -241,15 +258,15 @@ class RerankerTests(unittest.TestCase):
             "1980年代以降の刑事事件の判例を探したい。", context
         )
         names = list(features.FEATURE_NAMES)
-        filter_index = names.index("shape_filter")
-        search_index = names.index("shape_search")
+        filter_index = names.index("shape_match_filter")
+        search_index = names.index("shape_match_search")
         filter_card = ids.index("cases-by-year-and-category")
         search_card = ids.index("search-cases")
         self.assertGreater(vectors[filter_card][filter_index], vectors[search_card][filter_index])
         _, similar_vectors = features.context_features(
             "Brown v. Board に近い事件をもう少し見たい。", context
         )
-        similar_index = names.index("shape_similar")
+        similar_index = names.index("shape_match_similar")
         self.assertGreater(
             similar_vectors[ids.index("similar-cases")][similar_index],
             similar_vectors[ids.index("common-judges")][similar_index],
