@@ -222,6 +222,39 @@ class RerankerTests(unittest.TestCase):
 
 
 
+    def test_holdout_is_disjoint_and_test_only(self) -> None:
+        from gate import load_gate
+        gate = load_gate()
+        holdout = load_gate(Path(__file__).parent / "real_paraphrase_holdout.jsonl")
+        self.assertEqual(len(holdout), 28)
+        self.assertTrue(all(row["split"] == "real_test" for row in holdout))
+        self.assertTrue({row["question"] for row in holdout}.isdisjoint(
+            {row["question"] for row in gate}
+        ))
+        self.assertEqual({row["domain"] for row in holdout}, {"legal", "travel"})
+
+    def test_japanese_cues_select_the_right_shape(self) -> None:
+        from gate import load_gate
+        gate = [row for row in load_gate() if row["domain"] == "legal"]
+        context = RoutingContext.from_dict(gate[0]["context"])
+        ids, vectors = features.context_features(
+            "1980年代以降の刑事事件の判例を探したい。", context
+        )
+        names = list(features.FEATURE_NAMES)
+        filter_index = names.index("shape_filter")
+        search_index = names.index("shape_search")
+        filter_card = ids.index("cases-by-year-and-category")
+        search_card = ids.index("search-cases")
+        self.assertGreater(vectors[filter_card][filter_index], vectors[search_card][filter_index])
+        _, similar_vectors = features.context_features(
+            "Brown v. Board に近い事件をもう少し見たい。", context
+        )
+        similar_index = names.index("shape_similar")
+        self.assertGreater(
+            similar_vectors[ids.index("similar-cases")][similar_index],
+            similar_vectors[ids.index("common-judges")][similar_index],
+        )
+
     def test_real_paraphrase_gate_is_independent_of_templates(self) -> None:
         from gate import load_gate
         from generate import generate_examples

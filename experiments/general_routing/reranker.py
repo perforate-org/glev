@@ -115,8 +115,8 @@ def tune_threshold(rows: list[dict], probability) -> dict:
     oos = [row for row in rows if row.get("oos")]
     best = None
     for threshold in sorted(set(values)):
-        covered = sum(probability(row) >= threshold for row in in_domain) / max(1, len(in_domain))
-        abstained = sum(probability(row) < threshold for row in oos) / max(1, len(oos))
+        covered = sum(probability(row) > threshold for row in in_domain) / max(1, len(in_domain))
+        abstained = sum(probability(row) <= threshold for row in oos) / max(1, len(oos))
         balanced = (covered + abstained) / 2.0
         candidate = {
             "threshold": threshold,
@@ -143,12 +143,12 @@ def metrics_for(rows: list[dict], predict_row, threshold: float) -> dict:
         position = ordered.index(row["expected_op"]) + 1 if row["expected_op"] in ordered else len(ordered) + 1
         hit = position == 1
         correct += hit
-        covered_correct += hit and maximum >= threshold
+        covered_correct += hit and maximum > threshold
         top3 += position <= 3
         top5 += position <= 5
         reciprocal += 1.0 / position
-        covered += maximum >= threshold
-    abstained = sum(predict_row(row)[1] < threshold for row in oos)
+        covered += maximum > threshold
+    abstained = sum(predict_row(row)[1] <= threshold for row in oos)
     total = max(1, len(in_domain))
     return {
         "examples": len(rows),

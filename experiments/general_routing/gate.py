@@ -105,13 +105,33 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=ROOT / "data/examples.jsonl")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--epochs", type=int, default=400)
+    parser.add_argument("--gate-file", type=Path, default=ROOT / "real_paraphrase.jsonl")
+    parser.add_argument(
+        "--calibration-file",
+        type=Path,
+        default=ROOT / "real_paraphrase.jsonl",
+        help="file whose organization/movies rows calibrate the abstain threshold",
+    )
+    parser.add_argument(
+        "--extra-train",
+        type=Path,
+        default=ROOT / "data/real_style_train.jsonl",
+        help="real-style paraphrase rows for the training domains (never the gate)",
+    )
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     synth = load_rows(args.data)
-    gate = load_gate()
+    gate = load_gate(args.gate_file)
+    calibration = load_gate(args.calibration_file) if args.calibration_file != args.gate_file else gate
     train_rows = [row for row in synth if row["split"] == "train"]
+    if args.extra_train.exists():
+        extra = load_rows(args.extra_train)
+        for row in extra:
+            row["split"] = "train"
+        train_rows.extend(extra)
+        print(f"extra train rows: {len(extra)}")
     synth_dev = [row for row in synth if row["split"] == "dev"]
-    real_dev = [row for row in gate if row["split"] == "real_dev"]
+    real_dev = [row for row in calibration if row["split"] == "real_dev"]
     real_test = [row for row in gate if row["split"] == "real_test"]
 
     def lexical_predict_row(row: dict) -> tuple[list[str], float]:
@@ -179,7 +199,7 @@ def main() -> None:
     reports["random"] = {"top1": correct / max(1, total), "examples": total}
     result = {
         "seed": args.seed,
-        "gate_file": str(ROOT / "real_paraphrase.jsonl"),
+        "gate_file": str(args.gate_file),
         "gate_examples": len(gate),
         "gate_in_domain": sum(not row.get("oos") for row in gate),
         "gate_oos": sum(bool(row.get("oos")) for row in gate),
@@ -202,6 +222,7 @@ def main() -> None:
             f"selective={real['selective_accuracy']:.3f} oos_abstain={real['oos_abstain']:.3f}"
         )
         print(f"  real test per_domain={block['real_test_at_real_dev_threshold']['per_domain']}")
+        print(f"  real test per_lang={block['real_test_at_real_dev_threshold']['per_lang']}")
         failures = block["real_test_at_real_dev_threshold"]["failures"]
         if failures:
             print(f"  first failures: {failures[:2]}")

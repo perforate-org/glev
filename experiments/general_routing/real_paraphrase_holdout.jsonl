@@ -1,0 +1,28 @@
+{"domain":"legal","lang":"en","question":"Which constitutional rulings were issued from 1965 to 1980?","expected_op":"cases-by-year-and-category"}
+{"domain":"legal","lang":"ja","question":"1970年代から1985年までの公民権の判例を探しています。","expected_op":"cases-by-year-and-category"}
+{"domain":"legal","lang":"en","question":"Find opinions that talk about free speech.","expected_op":"search-cases"}
+{"domain":"legal","lang":"ja","question":"表現の自由を扱った判例を本文検索したい。","expected_op":"search-cases"}
+{"domain":"legal","lang":"en","question":"What rulings resemble Miranda v. Arizona?","expected_op":"similar-cases"}
+{"domain":"legal","lang":"ja","question":"ミランダ判決に近い判例は他にありますか。","expected_op":"similar-cases"}
+{"domain":"legal","lang":"en","question":"Name the judges who sat on both Loving v. Virginia and Obergefell v. Hodges.","expected_op":"common-judges"}
+{"domain":"legal","lang":"ja","question":"Loving v. Virginia と Obergefell v. Hodges の両方に関与した判事は？","expected_op":"common-judges"}
+{"domain":"legal","lang":"en","question":"Trace citations from Katz v. United States for three steps.","expected_op":"cites-reach"}
+{"domain":"legal","lang":"ja","question":"Katz v. United States から引用関係を2段たどると？","expected_op":"cites-reach"}
+{"domain":"legal","lang":"en","question":"Which privacy cases may the Appellate court read?","expected_op":"courts-readable-cases"}
+{"domain":"legal","lang":"ja","question":"Appellate が閲覧できるプライバシー判例はどれ？","expected_op":"courts-readable-cases"}
+{"domain":"legal","lang":"en","question":"What is the deadline for filing a motion?","expected_op":"none-of-these","oos":true}
+{"domain":"legal","lang":"ja","question":"弁護士の探し方を教えて。","expected_op":"none-of-these","oos":true}
+{"domain":"travel","lang":"en","question":"List urban destinations from 1995 through 2010.","expected_op":"cities-by-year-and-category"}
+{"domain":"travel","lang":"ja","question":"2000年代から2015年までの自然が豊かな街を教えて。","expected_op":"cities-by-year-and-category"}
+{"domain":"travel","lang":"en","question":"Find cities whose description mentions temples.","expected_op":"search-cities"}
+{"domain":"travel","lang":"ja","question":"寺について書かれている都市を検索して。","expected_op":"search-cities"}
+{"domain":"travel","lang":"en","question":"Which destinations feel similar to Nara?","expected_op":"similar-cities"}
+{"domain":"travel","lang":"ja","question":"奈良に雰囲気が似ている街は？","expected_op":"similar-cities"}
+{"domain":"travel","lang":"en","question":"Which stations are served by both Central and Harbor?","expected_op":"common-stations"}
+{"domain":"travel","lang":"ja","question":"Central と Harbor の両方に止まる駅は？","expected_op":"common-stations"}
+{"domain":"travel","lang":"en","question":"From Sendai, follow routes for two hops.","expected_op":"route_to-reach"}
+{"domain":"travel","lang":"ja","question":"仙台から路線を2回たどった先の都市は？","expected_op":"route_to-reach"}
+{"domain":"travel","lang":"en","question":"Which nightlife cities can the Kanto region access?","expected_op":"regions-readable-cities"}
+{"domain":"travel","lang":"ja","question":"関東がアクセスできるナイトライフの街は？","expected_op":"regions-readable-cities"}
+{"domain":"travel","lang":"en","question":"How much does a train ticket cost?","expected_op":"none-of-these","oos":true}
+{"domain":"travel","lang":"ja","question":"おすすめの温泉を教えて。","expected_op":"none-of-these","oos":true}

@@ -13,8 +13,11 @@ from dataclasses import dataclass
 from context import OperationCard, RoutingContext
 from evaluate import build_scores, tokens
 
-YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+YEAR = re.compile(r"(?:19|20)\d{2}")
+DECADE = re.compile(r"(?:19|20)\d{2}年代")
 NUMBER = re.compile(r"\b\d+\b")
+RANGE_WORDS = ("between", "from", "through", "since", "after", "before", "年", "年代", "以降",
+               "以前", "から", "まで", "〜", "～")
 
 # Cues are generic question words associated with a parameter contract name.
 PARAMETER_CUES: dict[str, set[str]] = {
@@ -29,6 +32,29 @@ PARAMETER_CUES: dict[str, set[str]] = {
     "hops": {"hops", "hop", "depth", "steps", "within"},
     "topic": {"about", "on", "topic", "mention"},
     "team": {"team", "read", "readable", "accessible", "can"},
+}
+
+# Japanese cues are matched as substrings because the tokenizer keeps CJK characters separate.
+JA_PARAMETER_CUES: dict[str, tuple[str, ...]] = {
+    "year_from": ("年", "年代", "以降", "以前", "から", "〜", "～"),
+    "year_to": ("年", "年代", "まで", "以前", "〜", "～"),
+    "category": ("ジャンル", "カテゴリ", "種類"),
+    "text": ("検索", "本文", "全文", "含む", "書か", "話題", "について", "触れ"),
+    "anchor": ("似", "近い", "雰囲気", "同様", "っぽ"),
+    "left": ("両方", "共通", "どちらも", "関わ"),
+    "right": ("両方", "共通", "どちらも", "関わ"),
+    "start": ("から", "起点", "到達", "たど"),
+    "hops": ("ホップ", "段", "回", "以内"),
+    "topic": ("について", "話題", "関する", "触れ"),
+    "team": ("チーム", "読め", "閲覧", "アクセス", "メンバー"),
+}
+JA_SHAPE_CUES: dict[str, tuple[str, ...]] = {
+    "similar": ("似", "近い", "雰囲気", "同様", "っぽ"),
+    "shared": ("両方", "共通", "どちらも", "関わ"),
+    "reach": ("到達", "たど", "ホップ", "段", "回", "経由"),
+    "access": ("読め", "閲覧", "アクセス", "メンバー", "チーム"),
+    "search": ("検索", "本文", "全文", "含む", "書か", "話題", "について", "触れ"),
+    "filter": ("年", "年代", "以降", "以前", "ジャンル", "カテゴリ", "〜", "～"),
 }
 
 # Description phrases that identify a structural operation shape.
@@ -67,6 +93,8 @@ FEATURES: tuple[FeatureSpec, ...] = (
     FeatureSpec("card_len", True),
     FeatureSpec("numeric_cue", True),
     FeatureSpec("year_cue", True),
+    FeatureSpec("decade_cue", True),
+    FeatureSpec("range_cue", True),
     FeatureSpec("schema_label_overlap", False),
     FeatureSpec("parameter_name_overlap", False),
     FeatureSpec("parameter_cue_coverage", False),
@@ -79,6 +107,8 @@ FEATURES: tuple[FeatureSpec, ...] = (
     FeatureSpec("shape_access", False),
     FeatureSpec("shape_search", False),
     FeatureSpec("shape_filter", False),
+    FeatureSpec("ja_shape_hit", False),
+    FeatureSpec("ja_parameter_cue_coverage", False),
     FeatureSpec("parameter_count", False),
 )
 FEATURE_NAMES = tuple(spec.name for spec in FEATURES)
@@ -119,18 +149,31 @@ def extract(
     description_tokens = set(tokens(card.description))
     parameter_tokens = set()
     cue_hits = 0
+    ja_cue_hits = 0
     cue_total = 0
+    lowered = question.lower()
     for parameter in card.parameters:
         parameter_tokens.update(tokens(parameter.name))
         cues = PARAMETER_CUES.get(parameter.name, set(tokens(parameter.name)))
         cue_total += 1
         cue_hits += int(_has_cue(question_tokens, cues))
+        ja_cue_hits += int(
+            any(cue in lowered for cue in JA_PARAMETER_CUES.get(parameter.name, ()))
+        )
     shape_values = {}
+    ja_shape_hits = 0
     for shape, cues in SHAPE_CUES.items():
         question_cue = _has_cue(question_tokens, QUESTION_CUES[shape])
+        ja_question_cue = any(cue in lowered for cue in JA_SHAPE_CUES[shape])
+        ja_shape_hits += int(ja_question_cue)
         description_cue = _has_cue(description_tokens, cues)
-        shape_values[shape] = float(question_cue and description_cue)
+        shape_values[shape] = float((question_cue or ja_question_cue) and description_cue)
     year_cue = float(bool(YEAR.search(question)))
+    decade_cue = float(bool(DECADE.search(question)))
+    range_cue = float(
+        bool(YEAR.search(question) or DECADE.search(question))
+        and any(word in lowered for word in RANGE_WORDS)
+    )
     numbers = NUMBER.findall(question)
     has_year_parameter = float(
         any(parameter.name in {"year_from", "year_to"} for parameter in card.parameters)
@@ -144,6 +187,8 @@ def extract(
         "card_len": min(1.0, len(card_tokens) / 24.0),
         "numeric_cue": min(1.0, len(numbers) / 2.0),
         "year_cue": year_cue,
+        "decade_cue": decade_cue,
+        "range_cue": range_cue,
         "schema_label_overlap": _overlap(
             question_tokens, schema_words(context), len(question_tokens)
         ),
@@ -160,6 +205,8 @@ def extract(
         "shape_access": shape_values["access"],
         "shape_search": shape_values["search"],
         "shape_filter": shape_values["filter"],
+        "ja_shape_hit": min(1.0, ja_shape_hits / 3.0),
+        "ja_parameter_cue_coverage": ja_cue_hits / cue_total if cue_total else 0.0,
         "parameter_count": min(1.0, len(card.parameters) / 3.0),
     }
     if mode == "schema_free":
