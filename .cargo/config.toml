@@ -1,0 +1,5 @@
+# The probe's tokenizer dependency reaches getrandom through ahash. IC canisters have no
+# wasm32-unknown-unknown entropy source, so the probe root crate supplies a deterministic custom
+# backend (see experiments/tokenizer-onchain-benchmark.md). This cfg is scoped to wasm builds.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg", "getrandom_backend=\"custom\""]
