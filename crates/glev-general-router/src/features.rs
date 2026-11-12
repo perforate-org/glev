@@ -319,6 +319,12 @@ fn question_cues(name: &str) -> &'static [&'static str] {
             "effects",
             "twist",
             "ending",
+            "theme",
+            "themes",
+            "symbolism",
+            "symbolic",
+            "metaphor",
+            "esoteric",
         ],
         "filter" => &[
             "between",
