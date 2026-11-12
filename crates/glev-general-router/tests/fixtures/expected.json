@@ -1,7 +1,7 @@
 {
-  "artifact_checksum": "3ae8312902573c133eb36b9f7228de18352729d39abf9794c2d1116c371ef984",
+  "artifact_checksum": "7015d2f27ad5fad24930739c4558217a35048b7f13a3008f7253919bd5992661",
   "artifact_version": 1,
-  "cases_sha256": "c666dc6a655a8d98acaffe076b637138fec3031ff0590c92531adddd70482aac",
+  "cases_sha256": "922a558253c1e6952fab168622cf348159453b08ab5c3b2501dedf880116f399",
   "metrics": {
     "gate_real_dev": {
       "balanced": 0.9097222222222222,
@@ -43,14 +43,14 @@
       "top5": 1.0
     },
     "knowledge_dev": {
-      "balanced": 0.6490683229813664,
-      "coverage": 0.8695652173913043,
+      "balanced": 0.670807453416149,
+      "coverage": 0.9130434782608695,
       "examples": 30,
       "in_domain": 23,
       "mrr": 0.8876811594202899,
       "oos": 7,
       "oos_abstain": 0.42857142857142855,
-      "selective_accuracy": 0.8,
+      "selective_accuracy": 0.8095238095238095,
       "top1": 0.8260869565217391,
       "top3": 0.9565217391304348,
       "top5": 1.0
@@ -172,11 +172,11 @@
       "top5": 1.0
     },
     "thresholds": {
-      "gate": 0.19543615991484292,
-      "knowledge": 0.483138289544195,
+      "gate": 0.1941712784532344,
+      "knowledge": 0.43415830603133637,
       "movie": 0.2,
-      "synthetic": 0.4456963127985239,
-      "wild": 0.483138289544195
+      "synthetic": 0.4085118915310645,
+      "wild": 0.43415830603133637
     },
     "wild_rule": {
       "coverage": 1.0,

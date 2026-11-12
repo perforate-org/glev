@@ -76,7 +76,10 @@ def train_rows() -> list[dict]:
     extra = load_rows(ROOT / "data/real_style_train.jsonl")
     for row in extra:
         row["split"] = "train"
-    return rows + extra
+    movie = load_rows(ROOT / "data/real_movie_train.jsonl")
+    for row in movie:
+        row["split"] = "train"
+    return rows + extra + movie
 
 
 def probabilities(weights: list[float], question: str, context: RoutingContext) -> dict[str, float]:

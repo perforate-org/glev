@@ -36,19 +36,25 @@ MOVIE_CONTEXT = RoutingContext(
         OperationCard(
             "films-by-conditions",
             "List films whose release year is between the given years and whose genre matches the "
-            "requested category; supports decades, recent-year and old-film phrasings.",
+            "requested category; supports decades (1970s, 90s, 2000s), recent-year and old-film "
+            "phrasings. Examples: 1970s drama, top horror movies of 2015, comedy, action, sci fi, "
+            "adventure, crime, romance, fantasy, documentary.",
             (ParameterSpec("from", "int"), ParameterSpec("to", "int"), ParameterSpec("genre", "string")),
             ("title", "year"),
         ),
         OperationCard(
             "synopsis-search",
-            "Full-text keyword search over film synopses for a topic, word or phrase.",
+            "Full-text keyword search over film synopses for a topic, word, plot or phrase. "
+            "Examples: movies about insects, a movie about space, films with sharks, time travel "
+            "movie, a movie with a twist, movies with open endings, set in Europe, psychological "
+            "mystery.",
             (ParameterSpec("query", "string"),),
             ("title", "year", "score"),
         ),
         OperationCard(
             "similar-films",
-            "Find films semantically similar to an anchor film's synopsis embedding.",
+            "Find films semantically similar to an anchor film's synopsis embedding. Use for "
+            "similar to / like / fan of a named film; the anchor is text and is encoded separately.",
             (ParameterSpec("query", "bytes"),),
             ("title", "year", "similarity"),
         ),
