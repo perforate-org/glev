@@ -249,8 +249,8 @@ def main() -> None:
             "weights": weights,
             "weights_hex": [struct.pack(">d", float(weight)).hex() for weight in weights],
         },
-        "cue_lexicon_version": 2,
-        "slot_rule_version": 2,
+        "cue_lexicon_version": 3,
+        "slot_rule_version": 3,
         "training": {
             "seed": 7,
             "epochs": 800,

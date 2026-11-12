@@ -119,6 +119,18 @@ def _range_values(question: str, parameters: list[ParameterSpec]) -> dict[str, S
         if "to" in names:
             values["to"] = SlotValue("to", start + 9, match.group(0), match.start(), match.end(), "decade")
         return values
+    for pattern in (
+        re.compile(rf"(?:released\s+)?(?:in|of)\s+(?P<year>{YEAR})", re.I),
+        re.compile(rf"(?P<year>{YEAR})年"),
+    ):
+        match = pattern.search(question)
+        if not match:
+            continue
+        year = int(match.group("year"))
+        for name, value in (("from", year), ("to", year), ("year_from", year), ("year_to", year)):
+            if name in names:
+                values[name] = SlotValue(name, value, match.group(0), match.start(), match.end(), "year")
+        return values
     for pattern, is_after in ((JAPANESE_AFTER, True), (JAPANESE_BEFORE, False), (AFTER, True), (BEFORE, False)):
         match = pattern.search(question)
         if not match:
@@ -311,12 +323,14 @@ def _string_patterns(question: str, name: str) -> list[tuple[str, int, int, str]
         ),
         "query": (
             r"['\"](?P<value>[^'\"]+)['\"]",
-            r"(?:about|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with|search(?:ing)? for)\s+(?P<value>[^,;!?\n]+)",
+            r"(?:looking for|search(?:ing)? for)\s+(?P<value>.+?)\s+(?:movies?|films?|works?|documents?)$",
+            r"(?:about|with|featuring|involving|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
             r"(?P<value>[^、。]+?)(?:が出てくる|が登場する|について|を検索|を含む)",
         ),
         "text": (
             r"['\"](?P<value>[^'\"]+)['\"]",
-            r"(?:about|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with|search(?:ing)? for)\s+(?P<value>[^,;!?\n]+)",
+            r"(?:looking for|search(?:ing)? for)\s+(?P<value>.+?)\s+(?:movies?|films?|works?|documents?)$",
+            r"(?:about|with|featuring|involving|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
             r"(?P<value>[^、。]+?)(?:が出てくる|が登場する|について|を検索|を含む)",
         ),
     }

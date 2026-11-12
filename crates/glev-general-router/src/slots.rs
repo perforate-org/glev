@@ -226,6 +226,39 @@ fn range_values(question: &str, parameters: &[ParameterSpec]) -> BTreeMap<String
             return values;
         }
     }
+    let single_patterns = [
+        format!(r"(?i)(?:released\s+)?(?:in|of)\s+(?P<year>{YEAR})"),
+        format!(r"(?P<year>{YEAR})年"),
+    ];
+    for pattern in single_patterns {
+        let compiled = regex(&pattern);
+        if let Some(captures) = compiled.captures(question) {
+            let matched = captures.get(0).expect("whole match");
+            let year: i64 = captures["year"].parse().expect("year");
+            let (start, end) = span(question, &matched);
+            for (name, value) in [
+                ("from", year),
+                ("to", year),
+                ("year_from", year),
+                ("year_to", year),
+            ] {
+                if names.contains(&name) {
+                    values.insert(
+                        name.to_owned(),
+                        SlotValue {
+                            name: name.to_owned(),
+                            value: SlotLiteral::Int(value),
+                            surface: matched.as_str().to_owned(),
+                            start,
+                            end,
+                            rule: "year".to_owned(),
+                        },
+                    );
+                }
+            }
+            return values;
+        }
+    }
     let open_patterns = [
         (format!(r"(?P<year>{YEAR})年(?:以降|から)"), true),
         (format!(r"(?P<year>{YEAR})年(?:以前|まで)"), false),
@@ -586,7 +619,8 @@ fn string_patterns(question: &str, name: &str) -> Vec<Candidate> {
         ],
         "query" | "text" => &[
             r#"['"](?P<value>[^'"]+)['"]"#,
-            r"(?i)(?:about|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with|search(?:ing)? for)\s+(?P<value>[^,;!?\n]+)",
+            r"(?i)(?:looking for|search(?:ing)? for)\s+(?P<value>.+?)\s+(?:movies?|films?|works?|documents?)$",
+            r"(?i)(?:about|with|featuring|involving|mention(?:s|ing)?|discussing|covering|deal(?:s|ing)? with)\s+(?P<value>[^,;!?\n]+)",
             r"(?P<value>[^、。]+?)(?:が出てくる|が登場する|について|を検索|を含む)",
         ],
         _ => &[],
