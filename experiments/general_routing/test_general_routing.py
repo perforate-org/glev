@@ -6,7 +6,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 import evaluate
+import features
 import generate
+import reranker
 from context import (
     ContextError,
     EdgeSpec,
@@ -82,6 +84,17 @@ class GeneratorTests(unittest.TestCase):
         self.assertFalse(train & test)
         self.assertFalse(dev & test)
 
+    def test_template_variants_are_split_disjoint(self):
+        variants = {}
+        for row in self.examples:
+            if row.get("oos"):
+                self.assertEqual(row["template_variant"], -1)
+                continue
+            variants.setdefault(row["split"], set()).add(row["template_variant"])
+        self.assertEqual(variants["train"], {0})
+        self.assertEqual(variants["dev"], {1})
+        self.assertEqual(variants["test"], {2})
+
     def test_every_example_has_a_valid_context_and_gold_op(self):
         for row in self.examples:
             context = RoutingContext.from_dict(row["context"])
@@ -134,6 +147,78 @@ class EvaluationTests(unittest.TestCase):
              "expected_op": "search-films", "context": self.context().to_dict()},
         ]
         self.assertEqual(evaluate.random_control(rows, 7), evaluate.random_control(rows, 7))
+
+
+class FeatureTests(unittest.TestCase):
+    def context(self):
+        return RoutingContext(
+            GraphSchema((LabelSpec("Film", (("title", "string"), ("year", "int"))),)),
+            (
+                OperationCard(
+                    "films-by-year-and-category",
+                    "List films whose release year is inside a range and whose category matches.",
+                    (ParameterSpec("year_from", "int"), ParameterSpec("year_to", "int")),
+                ),
+                OperationCard(
+                    "search-films",
+                    "Full-text search over films by their text or description.",
+                    (ParameterSpec("text", "string"),),
+                ),
+            ),
+        )
+
+    def test_schema_conditioned_features_are_deterministic_and_schema_free_is_narrower(self):
+        question = "List films released from 1990 through 1995 in the drama category."
+        ids, vectors = features.context_features(question, self.context(), "schema_conditioned")
+        again_ids, again = features.context_features(question, self.context(), "schema_conditioned")
+        self.assertEqual(ids, again_ids)
+        self.assertEqual(vectors, again)
+        _, free = features.context_features(question, self.context(), "schema_free")
+        self.assertEqual(len(vectors[0]), len(features.FEATURE_NAMES))
+        self.assertEqual(len(free[0]), len(features.SCHEMA_FREE_NAMES))
+        self.assertLess(len(free[0]), len(vectors[0]))
+
+    def test_feature_cues_separate_range_from_text_search(self):
+        context = self.context()
+        _, range_vectors = features.context_features(
+            "List films released from 1990 through 1995 in the drama category.", context
+        )
+        _, text_vectors = features.context_features("Find films about time travel.", context)
+        names = list(features.FEATURE_NAMES)
+        range_index = names.index("year_interaction")
+        search_index = names.index("shape_search")
+        self.assertGreater(range_vectors[0][range_index], text_vectors[0][range_index])
+        self.assertGreater(text_vectors[1][search_index], range_vectors[1][search_index])
+
+
+class RerankerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = generate.generate_examples(seed=7, per_op=2)
+        cls.train_rows = [row for row in cls.rows if row["split"] == "train"]
+
+    def test_training_is_deterministic(self):
+        for mode in ("schema_free", "schema_conditioned"):
+            first = reranker.train(reranker.build_dataset(self.train_rows, mode), mode, 7, 50)
+            second = reranker.train(reranker.build_dataset(self.train_rows, mode), mode, 7, 50)
+            self.assertEqual(first, second)
+
+    def test_schema_conditioning_beats_lexical_on_held_out_schemas(self):
+        lexical = evaluate.metrics(
+            [row for row in self.rows if row["split"] == "test"], include_id=True
+        )
+        report = {}
+        for mode in ("schema_free", "schema_conditioned"):
+            weights = reranker.train(
+                reranker.build_dataset(self.train_rows, mode), mode, 7, 300
+            )
+            report[mode] = reranker.evaluate_mode(self.rows, mode, weights)
+        self.assertGreater(report["schema_conditioned"]["test"]["top1"], lexical["top1"])
+        self.assertGreater(
+            report["schema_conditioned"]["test"]["top1"],
+            report["schema_free"]["test"]["top1"],
+        )
+        self.assertGreater(report["schema_conditioned"]["test"]["oos_abstain"], 0.9)
 
 
 if __name__ == "__main__":

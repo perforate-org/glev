@@ -214,42 +214,81 @@ def _context(domain: Domain) -> RoutingContext:
     return RoutingContext(schema=_schema(domain), operations=_catalog(domain))
 
 
-def _positive(domain: Domain, index: int, rng: random.Random) -> dict:
+def _question(domain: Domain, index: int, variant: int, values: dict) -> str:
+    items, singular = domain.item_plural, domain.item_singular
+    templates = [
+        (
+            f"Which {items} came out between {{year_from}} and {{year_to}} in the {{category}} category?",
+            f"List {items} released from {{year_from}} through {{year_to}} in the {{category}} genre.",
+            f"I need {items} from {{year_from}}-{{year_to}} in {{category}}.",
+        ),
+        (
+            f"Find {items} about {{topic}}.",
+            f"Search {items} whose description mentions {{topic}}.",
+            f"Show {items} that talk about {{topic}}.",
+        ),
+        (
+            f"Which {items} are similar to {{item}}?",
+            f"Recommend {items} that resemble {{item}}.",
+            f"Find works close to {{item}}.",
+        ),
+        (
+            f"Which {domain.connector_plural} appear in both {{item}} and {{item2}}?",
+            f"Find {domain.connector_plural} shared by {{item}} and {{item2}}.",
+            f"Which {domain.connector_plural} link {{item}} and {{item2}}?",
+        ),
+        (
+            f"Starting from {{item}}, which {items} are reachable through {domain.path_edge} within {{hops}} hops?",
+            f"From {{item}}, follow {domain.path_edge} for up to {{hops}} hops and list {items}.",
+            f"List {items} downstream of {{item}} via {domain.path_edge} within {{hops}} steps.",
+        ),
+        (
+            f"Which {items} about {{topic}} can {{team}} read?",
+            f"Find {items} about {{topic}} readable by {{team}}.",
+            f"Which {items} on {{topic}} are accessible to {{team}}?",
+        ),
+    ]
+    return templates[index][variant].format(**values)
+
+
+def _positive(domain: Domain, index: int, variant: int, rng: random.Random) -> dict:
     item = rng.choice(domain.item_names)
+    other_item = rng.choice([name for name in domain.item_names if name != item])
     topic = rng.choice(domain.topics)
     category = rng.choice(domain.categories)
-    connector = rng.choice(domain.connector_names)
-    other_connector = rng.choice([name for name in domain.connector_names if name != connector])
     team = rng.choice(domain.team_names)
     year_from = rng.randint(domain.years[0], domain.years[1] - 5)
     year_to = year_from + rng.randint(1, 5)
     hops = rng.randint(1, 3)
     cards = _catalog(domain)
-    if index == 0:
-        question = f"Which {domain.item_plural} came out between {year_from} and {year_to} in the {category} category?"
-        gold, slots = cards[0].id, {"year_from": year_from, "year_to": year_to, "category": category}
-    elif index == 1:
-        question = f"Find {domain.item_plural} about {topic}."
-        gold, slots = cards[1].id, {"text": topic}
-    elif index == 2:
-        question = f"Which {domain.item_plural} are similar to {item}?"
-        gold, slots = cards[2].id, {"anchor": item}
-    elif index == 3:
-        question = f"Which {domain.connector_plural} appear in both {item} and {rng.choice(domain.item_names)}?"
-        gold, slots = cards[3].id, {"left": item, "right": rng.choice(domain.item_names)}
-    elif index == 4:
-        question = f"Starting from {item}, which {domain.item_plural} are reachable through {domain.path_edge} within {hops} hops?"
-        gold, slots = cards[4].id, {"start": item, "hops": hops}
-    else:
-        question = f"Which {domain.item_plural} about {topic} can {team} read?"
-        gold, slots = cards[5].id, {"topic": topic, "team": team}
+    values = {
+        "item": item,
+        "item2": other_item,
+        "topic": topic,
+        "category": category,
+        "team": team,
+        "year_from": year_from,
+        "year_to": year_to,
+        "hops": hops,
+    }
+    question = _question(domain, index, variant, values)
+    slots = [
+        {"year_from": year_from, "year_to": year_to, "category": category},
+        {"text": topic},
+        {"anchor": item},
+        {"left": item, "right": other_item},
+        {"start": item, "hops": hops},
+        {"topic": topic, "team": team},
+    ][index]
     return {
         "question": question,
-        "expected_op": gold,
+        "expected_op": cards[index].id,
         "slots": slots,
+        "template_variant": variant,
         "lang": "en",
-        "family": f"{domain.name}/{gold}",
+        "family": f"{domain.name}/{cards[index].id}",
     }
+
 
 
 def generate_examples(seed: int = 7, per_op: int = 8) -> list[dict]:
@@ -263,9 +302,10 @@ def generate_examples(seed: int = 7, per_op: int = 8) -> list[dict]:
         )
         context = _context(domain)
         rng = random.Random(f"{seed}:{domain.name}")
+        variant = {"train": 0, "dev": 1, "test": 2}[split]
         for index in range(6):
             for _ in range(per_op):
-                example = _positive(domain, index, rng)
+                example = _positive(domain, index, variant, rng)
                 example["split"] = split
                 example["domain"] = domain.name
                 example["context"] = context.to_dict()
@@ -281,6 +321,7 @@ def generate_examples(seed: int = 7, per_op: int = 8) -> list[dict]:
                 "domain": domain.name,
                 "context": context.to_dict(),
                 "oos": True,
+                "template_variant": -1,
             })
     rng = random.Random(seed)
     rng.shuffle(examples)
