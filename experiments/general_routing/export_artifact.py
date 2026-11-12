@@ -10,7 +10,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import struct
+import sys
 from pathlib import Path
+
+# Training iterates Python sets; fix the hash seed before importing the model so artifact
+# regeneration is byte-identical across processes. This re-exec is the single owner of the rule.
+if os.environ.get("PYTHONHASHSEED") != "0":
+    os.environ["PYTHONHASHSEED"] = "0"
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
 
 from abstain_gate import rule_abstain
 from context import RoutingContext
@@ -44,7 +54,7 @@ ANNOTATIONS = ROOT / "demo_slot_annotations.jsonl"
 
 
 def checksum_payload(artifact: dict) -> str:
-    weights = "|".join(f"{weight:.12f}" for weight in artifact["schema_conditioned"]["weights"])
+    weights = "|".join(artifact["schema_conditioned"]["weights_hex"])
     training = artifact["training"]
     return "|".join([
         str(artifact["artifact_version"]),
@@ -215,6 +225,10 @@ def expected_metrics(weights: list[float], cases: list[dict], thresholds: dict[s
 
 
 def main() -> None:
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="verify the checked-in artifact/fixtures")
+    args = parser.parse_args()
     weights = train(
         build_dataset(train_rows(), "schema_conditioned"),
         "schema_conditioned",
@@ -227,7 +241,10 @@ def main() -> None:
         "model_version": 1,
         "model": "schema-conditioned-linear-v1",
         "feature_spec": list(FEATURE_NAMES),
-        "schema_conditioned": {"weights": weights},
+        "schema_conditioned": {
+            "weights": weights,
+            "weights_hex": [struct.pack(">d", float(weight)).hex() for weight in weights],
+        },
         "cue_lexicon_version": 1,
         "slot_rule_version": 1,
         "training": {
@@ -238,19 +255,28 @@ def main() -> None:
         },
     }
     artifact["checksum"] = hashlib.sha256(checksum_payload(artifact).encode()).hexdigest()
-    ARTIFACT.write_text(json.dumps(artifact, indent=2) + "\n", encoding="utf-8")
-    CASES.write_text(
-        "".join(json.dumps(case, ensure_ascii=False, sort_keys=True) + "\n" for case in cases),
-        encoding="utf-8",
-    )
+    artifact_text = json.dumps(artifact, indent=2) + "\n"
+    cases_text = "".join(json.dumps(case, ensure_ascii=False, sort_keys=True) + "\n" for case in cases)
     expected = {
         "artifact_checksum": artifact["checksum"],
         "artifact_version": 1,
         "model_version": 1,
-        "cases_sha256": hashlib.sha256(CASES.read_bytes()).hexdigest(),
+        "cases_sha256": hashlib.sha256(cases_text.encode()).hexdigest(),
         "metrics": expected_metrics(weights, cases, thresholds),
     }
-    EXPECTED.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    expected_text = json.dumps(expected, indent=2, sort_keys=True) + "\n"
+    if args.check:
+        mismatches = []
+        for path, actual in ((ARTIFACT, artifact_text), (CASES, cases_text), (EXPECTED, expected_text)):
+            if not path.exists() or path.read_text(encoding="utf-8") != actual:
+                mismatches.append(str(path))
+        if mismatches:
+            raise SystemExit("artifact check failed: " + ", ".join(mismatches))
+        print(f"artifact check passed: {len(cases)} cases, checksum={artifact['checksum'][:16]}")
+        return
+    ARTIFACT.write_text(artifact_text, encoding="utf-8")
+    CASES.write_text(cases_text, encoding="utf-8")
+    EXPECTED.write_text(expected_text, encoding="utf-8")
     print(f"artifact {ARTIFACT} weights={len(weights)} checksum={artifact['checksum'][:16]}")
     print(f"cases {len(cases)} -> {CASES}")
     print(f"expected -> {EXPECTED}")

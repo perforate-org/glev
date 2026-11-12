@@ -7,11 +7,22 @@ use crate::features::context_features;
 #[derive(Clone, Debug)]
 pub struct Router {
     artifact: Artifact,
+    weights: Vec<f64>,
 }
 
 impl Router {
     pub fn new(artifact: Artifact) -> Self {
-        Self { artifact }
+        let weights = artifact
+            .schema_conditioned
+            .weights_hex
+            .iter()
+            .map(|hex| f64::from_bits(u64::from_str_radix(hex, 16).expect("validated weight bits")))
+            .collect();
+        Self { artifact, weights }
+    }
+
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
     }
 
     pub fn artifact(&self) -> &Artifact {
@@ -20,7 +31,7 @@ impl Router {
 
     pub fn probabilities(&self, question: &str, context: &RoutingContext) -> Vec<(String, f64)> {
         let (ids, vectors) = context_features(question, context);
-        let weights = &self.artifact.schema_conditioned.weights;
+        let weights = &self.weights;
         let logits = vectors
             .iter()
             .map(|vector| {

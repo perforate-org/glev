@@ -8,6 +8,10 @@ use crate::features::FEATURE_NAMES;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SchemaConditionedWeights {
     pub weights: Vec<f64>,
+    /// Exact IEEE-754 bits of the frozen weights; this is the canonical checksum input and the
+    /// value the runtime decodes, so a JSON decimal round-trip cannot change the model by one bit.
+    #[serde(default)]
+    pub weights_hex: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -43,11 +47,11 @@ impl std::fmt::Display for ArtifactError {
 impl std::error::Error for ArtifactError {}
 
 fn checksum_payload(artifact: &serde_json::Value) -> String {
-    let weights = artifact["schema_conditioned"]["weights"]
+    let weights = artifact["schema_conditioned"]["weights_hex"]
         .as_array()
-        .expect("weights")
+        .expect("weights_hex")
         .iter()
-        .map(|weight| format!("{:.12}", weight.as_f64().expect("weight")))
+        .map(|weight| weight.as_str().expect("hex weight").to_owned())
         .collect::<Vec<_>>()
         .join("|");
     let training = &artifact["training"];
@@ -111,6 +115,13 @@ impl Artifact {
             return Err(ArtifactError(
                 "feature spec differs from this build".to_owned(),
             ));
+        }
+        if self.schema_conditioned.weights_hex.len() != FEATURE_NAMES.len() {
+            return Err(ArtifactError(format!(
+                "expected {} hex weights, got {}",
+                FEATURE_NAMES.len(),
+                self.schema_conditioned.weights_hex.len()
+            )));
         }
         if self.schema_conditioned.weights.len() != FEATURE_NAMES.len() {
             return Err(ArtifactError(format!(
