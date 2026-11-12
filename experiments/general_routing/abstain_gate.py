@@ -30,6 +30,7 @@ OOS_CUES = (
     "where to watch", "wishlist", "watchlist", "haven't seen", "already seen",
     "tv series", "tv show", "best movie", "best picture", "award", "oscar",
     "top recommended", "most recommended", "trailer", "ratings", "imdb",
+    "best", "containing", "casual movie", "good movie", "friday night", "non-stressing",
 )
 
 
@@ -96,6 +97,10 @@ def rule_abstain(question: str) -> bool:
     """Strong out-of-scope rule: unsupported write/meta questions and arithmetic."""
     lowered = question.lower()
     if __import__("re").search(r"\d+\s*[+\-*/]\s*\d+", lowered):
+        return True
+    if __import__("re").search(r"\bwith\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+in\s+it\b", question):
+        return True
+    if __import__("re").search(r"\b(?:good|great|best)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\s+(?:movie|film)\b", question):
         return True
     return any(_cue_hit(cue, lowered) for cue in OOS_CUES)
 

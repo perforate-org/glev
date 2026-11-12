@@ -115,6 +115,12 @@ pub const OOS_CUES: &[&str] = &[
     "top recommended",
     "most recommended",
     "trailer",
+    "best",
+    "containing",
+    "casual movie",
+    "good movie",
+    "friday night",
+    "non-stressing",
 ];
 
 struct Cue {
@@ -170,9 +176,22 @@ fn arithmetic(text: &str) -> bool {
         .is_match(text)
 }
 
+fn person_name_cue(question: &str) -> bool {
+    static WITH_IN_IT: OnceLock<Regex> = OnceLock::new();
+    static GOOD_PERSON_MOVIE: OnceLock<Regex> = OnceLock::new();
+    let with_in_it = WITH_IN_IT.get_or_init(|| {
+        Regex::new(r"\bwith\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+in\s+it\b").expect("actor cue")
+    });
+    let good_person_movie = GOOD_PERSON_MOVIE.get_or_init(|| {
+        Regex::new(r"\b(?:good|great|best)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\s+(?:movie|film)\b")
+            .expect("person movie cue")
+    });
+    with_in_it.is_match(question) || good_person_movie.is_match(question)
+}
+
 pub fn rule_abstain(question: &str) -> bool {
     let lowered = question.to_lowercase();
-    if arithmetic(&lowered) {
+    if arithmetic(&lowered) || person_name_cue(question) {
         return true;
     }
     cues().iter().any(|cue| {

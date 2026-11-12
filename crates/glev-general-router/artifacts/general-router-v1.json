@@ -97,7 +97,7 @@
       "4000b68f63da6960"
     ]
   },
-  "cue_lexicon_version": 3,
+  "cue_lexicon_version": 4,
   "slot_rule_version": 3,
   "training": {
     "seed": 7,
@@ -105,5 +105,5 @@
     "arm": "schema_conditioned",
     "rows": 415
   },
-  "checksum": "136ebc6f023596693821ad25f68843b113302adf86febc64dd1a85a801a99c38"
+  "checksum": "3ae8312902573c133eb36b9f7228de18352729d39abf9794c2d1116c371ef984"
 }
