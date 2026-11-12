@@ -45,8 +45,9 @@ clients no longer carry a 34 MB tokenizer?
 
 - Token ids matched the native `tokenizers` reference exactly for every sample, including the
   post-upgrade reload.
-- Tokenization is **four orders of magnitude below the model forward** (~18.5B): 0.23–1.03M
-  instructions per question.
+- Tokenization is **~0.2–1% of the <=32-token forward** (0.23–1.03M versus ~0.1B) and <0.05% of
+  the estimated 256-token forward: far below the model, but not four orders of magnitude below the
+  old ~18.5B figure (that was a different, 14-layer model).
 - The 9.85B load fits a normal 40B update and trivially fits the 300B install/upgrade budget;
   production should still load once at install/upgrade, not per message.
 - The probe keeps the 34 MB JSON in heap and persists it with `stable_save`. A production layout
