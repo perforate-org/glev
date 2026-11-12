@@ -1,0 +1,22 @@
+[package]
+name = "glev-general-router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Schema/catalog-conditioned general router: feature reranker and typed slot extraction"
+
+[lib]
+crate-type = ["rlib"]
+
+[[example]]
+name = "parity"
+path = "examples/parity.rs"
+
+[dev-dependencies]
+sha2.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+sha2.workspace = true

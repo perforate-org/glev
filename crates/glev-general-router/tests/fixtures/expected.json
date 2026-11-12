@@ -1,0 +1,180 @@
+{
+  "artifact_checksum": "1c97760b6250be29b105984997bbbbc9d4fd85556429918c19b8fc911b6d21db",
+  "artifact_version": 1,
+  "cases_sha256": "97168abaa85aa20e6b3b6dd16ee1e3ab31c42d0277c85e4f41664e4479fd88c8",
+  "metrics": {
+    "gate_real_dev": {
+      "balanced": 0.9097222222222222,
+      "coverage": 0.9444444444444444,
+      "examples": 44,
+      "in_domain": 36,
+      "mrr": 0.9351851851851853,
+      "oos": 8,
+      "oos_abstain": 0.875,
+      "selective_accuracy": 0.9117647058823529,
+      "top1": 0.8888888888888888,
+      "top3": 1.0,
+      "top5": 1.0
+    },
+    "gate_real_test": {
+      "balanced": 0.9722222222222222,
+      "coverage": 0.9444444444444444,
+      "examples": 44,
+      "in_domain": 36,
+      "mrr": 0.9212962962962963,
+      "oos": 8,
+      "oos_abstain": 1.0,
+      "selective_accuracy": 0.9117647058823529,
+      "top1": 0.8611111111111112,
+      "top3": 1.0,
+      "top5": 1.0
+    },
+    "holdout": {
+      "balanced": 1.0,
+      "coverage": 1.0,
+      "examples": 28,
+      "in_domain": 24,
+      "mrr": 1.0,
+      "oos": 4,
+      "oos_abstain": 1.0,
+      "selective_accuracy": 1.0,
+      "top1": 1.0,
+      "top3": 1.0,
+      "top5": 1.0
+    },
+    "knowledge_dev": {
+      "balanced": 0.6490683229813664,
+      "coverage": 0.8695652173913043,
+      "examples": 30,
+      "in_domain": 23,
+      "mrr": 0.8876811594202899,
+      "oos": 7,
+      "oos_abstain": 0.42857142857142855,
+      "selective_accuracy": 0.8,
+      "top1": 0.8260869565217391,
+      "top3": 0.9565217391304348,
+      "top5": 1.0
+    },
+    "knowledge_test": {
+      "balanced": 0.8522727272727273,
+      "coverage": 0.9545454545454546,
+      "examples": 30,
+      "in_domain": 22,
+      "mrr": 0.9545454545454546,
+      "oos": 8,
+      "oos_abstain": 0.75,
+      "selective_accuracy": 0.9047619047619048,
+      "top1": 0.9090909090909091,
+      "top3": 1.0,
+      "top5": 1.0
+    },
+    "movie_dev": {
+      "balanced": 1.0,
+      "coverage": 1.0,
+      "examples": 14,
+      "in_domain": 10,
+      "mrr": 0.9,
+      "oos": 4,
+      "oos_abstain": 1.0,
+      "selective_accuracy": 0.8,
+      "top1": 0.8,
+      "top3": 1.0,
+      "top5": 1.0
+    },
+    "movie_test": {
+      "balanced": 1.0,
+      "coverage": 1.0,
+      "examples": 14,
+      "in_domain": 10,
+      "mrr": 0.9,
+      "oos": 4,
+      "oos_abstain": 1.0,
+      "selective_accuracy": 0.8,
+      "top1": 0.8,
+      "top3": 1.0,
+      "top5": 1.0
+    },
+    "slot_demo": {
+      "complete": 0.9545454545454546,
+      "exact": 0.9090909090909091,
+      "examples": 22,
+      "missed": [
+        {
+          "actual": {
+            "depth": 2,
+            "start": "Vector search in graphs along citation links"
+          },
+          "ambiguous": [],
+          "complete": true,
+          "exact": false,
+          "expected": {
+            "depth": 2,
+            "start": "Vector search"
+          },
+          "extra": [],
+          "missed": [
+            "start"
+          ],
+          "missing_required": [],
+          "operation": "citation-reach",
+          "question": "Which documents lie beyond Vector search in graphs along citation links, depth two?"
+        },
+        {
+          "actual": {
+            "hops": 3
+          },
+          "ambiguous": [],
+          "complete": false,
+          "exact": false,
+          "expected": {
+            "hops": 3,
+            "start": "Traversal"
+          },
+          "extra": [],
+          "missed": [
+            "start"
+          ],
+          "missing_required": [
+            "start"
+          ],
+          "operation": "variable-length-reach",
+          "question": "Traversal \u3078 RELATED_TO \u3067\u5230\u9054\u3067\u304d\u308b\u6982\u5ff5\u30923\u30db\u30c3\u30d7\u4ee5\u5185\u3067\u4e00\u89a7\u5316\u3002"
+        }
+      ],
+      "slot_f1": 0.9599999999999999,
+      "slot_precision": 0.972972972972973,
+      "slot_recall": 0.9473684210526315
+    },
+    "synthetic_test": {
+      "balanced": 0.9166666666666667,
+      "coverage": 0.8333333333333334,
+      "examples": 106,
+      "in_domain": 96,
+      "mrr": 1.0,
+      "oos": 10,
+      "oos_abstain": 1.0,
+      "selective_accuracy": 1.0,
+      "top1": 1.0,
+      "top3": 1.0,
+      "top5": 1.0
+    },
+    "thresholds": {
+      "gate": 0.19543615991484292,
+      "knowledge": 0.483138289544195,
+      "movie": 0.2,
+      "synthetic": 0.4456963127985239,
+      "wild": 0.483138289544195
+    },
+    "wild_rule": {
+      "coverage": 1.0,
+      "examples": 106,
+      "in_domain": 80,
+      "oos": 26,
+      "oos_abstain": 0.9615384615384616,
+      "selective_accuracy": 0.8875,
+      "top1": 0.8875,
+      "top5": 1.0
+    }
+  },
+  "model_version": 1
+}
