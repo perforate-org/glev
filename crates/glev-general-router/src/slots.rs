@@ -105,6 +105,15 @@ fn clean(text: &str) -> String {
         .to_owned()
 }
 
+/// Japanese particles are not category values. The generic `X映画` / `X作品` surface can otherwise
+/// pick the particle between two nouns (`...作品の映画` -> `の`).
+fn is_particle(value: &str) -> bool {
+    matches!(
+        value,
+        "の" | "を" | "が" | "は" | "に" | "で" | "と" | "や" | "へ" | "も"
+    )
+}
+
 fn span(text: &str, matched: &regex::Match<'_>) -> (usize, usize) {
     (
         char_offset(text, matched.start()),
@@ -165,10 +174,15 @@ fn range_values(question: &str, parameters: &[ParameterSpec]) -> BTreeMap<String
             return values;
         }
     }
-    let decade = regex(&format!(r"(?P<year>{YEAR})年代"));
+    let decade = regex(&format!(r"(?P<year>(?:{YEAR})|\d{{2}})年代"));
     if let Some(captures) = decade.captures(question) {
         let matched = captures.get(0).expect("whole match");
-        let start_year: i64 = captures["year"].parse().expect("year");
+        let raw: i64 = captures["year"].parse().expect("year");
+        let start_year = if raw < 100 {
+            if raw < 30 { 2000 + raw } else { 1900 + raw }
+        } else {
+            raw
+        };
         let (start, end) = span(question, &matched);
         for (name, year) in [
             ("year_from", start_year),
@@ -378,7 +392,10 @@ fn category(question: &str) -> Vec<Candidate> {
         for captures in compiled.captures_iter(question) {
             let raw = captures.name("value").expect("value");
             let value = clean(raw.as_str());
-            if forbidden.contains(&value.to_lowercase().as_str()) || has_digit(&value) {
+            if forbidden.contains(&value.to_lowercase().as_str())
+                || has_digit(&value)
+                || is_particle(&value)
+            {
                 continue;
             }
             let (start, end) = clean_span(question, &value, raw.start(), raw.end());
@@ -800,6 +817,33 @@ mod tests {
             assert_eq!(extraction.values["from"].value, SlotLiteral::Int(start));
             assert_eq!(extraction.values["to"].value, SlotLiteral::Int(start + 9));
         }
+    }
+
+    #[test]
+    fn japanese_short_decades_extract_a_closed_range() {
+        for (question, start) in [
+            ("90年代のSF映画", 1990),
+            ("00年代のコメディ映画", 2000),
+            ("10年代のホラー映画", 2010),
+        ] {
+            let extraction = extract_slots(question, &card(&[("from", "int"), ("to", "int")]));
+            assert_eq!(extraction.values["from"].value, SlotLiteral::Int(start));
+            assert_eq!(extraction.values["to"].value, SlotLiteral::Int(start + 9));
+        }
+    }
+
+    #[test]
+    fn japanese_category_extraction_ignores_particles() {
+        let extraction = extract_slots(
+            "1990年代のジャンプ作品の映画を見せて",
+            &card(&[("from", "int"), ("to", "int"), ("genre", "string")]),
+        );
+        assert_eq!(extraction.values["from"].value, SlotLiteral::Int(1990));
+        assert_eq!(extraction.values["to"].value, SlotLiteral::Int(1999));
+        assert!(
+            !extraction.values.contains_key("genre"),
+            "a particle must not become a category value"
+        );
     }
 
     #[test]
