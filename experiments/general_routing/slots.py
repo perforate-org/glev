@@ -53,8 +53,24 @@ def _surface_span(question: str, match: re.Match[str], group: str) -> tuple[str,
     return match.group(group), match.start(group), match.end(group)
 
 
+# Full-width quote pairs that wrap a whole slot value, as Japanese titles usually are
+# (『千と千尋の神隠し』). Keep in step with `QUOTE_PAIRS` in crates/glev-general-router/src/slots.rs.
+_QUOTE_PAIRS = {("「", "」"), ("『", "』"), ("“", "”"), ("‘", "’"), ("（", "）"), ("【", "】")}
+
+
 def _clean(text: str) -> str:
-    return re.sub(r"\s+", " ", text.strip().strip("'\"`.,;:!?()[]{}")).strip()
+    def trim(value: str) -> str:
+        return re.sub(r"\s+", " ", value.strip().strip("'\"`.,;:!?()[]{}")).strip()
+
+    value = trim(text)
+    # A pair is removed only when it wraps the whole value, so a quoted word inside a longer value
+    # (本文検索で「shard」) keeps both of its brackets.
+    while len(value) >= 2 and (value[0], value[-1]) in _QUOTE_PAIRS:
+        inner = value[1:-1]
+        if value[0] in inner or value[-1] in inner:
+            break
+        value = trim(inner)
+    return value
 
 
 @dataclass(frozen=True)

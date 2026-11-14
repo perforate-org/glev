@@ -98,11 +98,40 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).unwrap_or_else(|error| panic!("invalid slot regex {pattern:?}: {error}"))
 }
 
+/// Full-width quote pairs that wrap a whole slot value, as Japanese titles usually are
+/// (`『千と千尋の神隠し』`). Keep in step with `_QUOTE_PAIRS` in
+/// `experiments/general_routing/slots.py`.
+const QUOTE_PAIRS: &[(char, char)] = &[
+    ('「', '」'),
+    ('『', '』'),
+    ('“', '”'),
+    ('‘', '’'),
+    ('（', '）'),
+    ('【', '】'),
+];
+
 fn clean(text: &str) -> String {
-    text.trim()
-        .trim_matches(|character: char| "'\"`.,;:!?()[]{}".contains(character))
-        .trim()
-        .to_owned()
+    let trim = |value: &str| {
+        value
+            .trim()
+            .trim_matches(|character: char| "'\"`.,;:!?()[]{}".contains(character))
+            .trim()
+            .to_owned()
+    };
+    let mut value = trim(text);
+    // A pair is removed only when it wraps the whole value, so a quoted word inside a longer value
+    // (`本文検索で「shard」`) keeps both of its brackets.
+    while value.chars().count() >= 2 {
+        let (Some(open), Some(close)) = (value.chars().next(), value.chars().next_back()) else {
+            break;
+        };
+        let inner = &value[open.len_utf8()..value.len() - close.len_utf8()];
+        if !QUOTE_PAIRS.contains(&(open, close)) || inner.contains(open) || inner.contains(close) {
+            break;
+        }
+        value = trim(inner);
+    }
+    value
 }
 
 /// Japanese particles are not category values. The generic `X映画` / `X作品` surface can otherwise
@@ -818,6 +847,36 @@ mod tests {
             assert_eq!(extraction.values["from"].value, SlotLiteral::Int(start));
             assert_eq!(extraction.values["to"].value, SlotLiteral::Int(start + 9));
         }
+    }
+
+    #[test]
+    fn anchor_in_japanese_quote_brackets_drops_the_brackets() {
+        for (question, expected) in [
+            (
+                "『千と千尋の神隠し』に似ていて、2000年以降で、宮崎駿以外の作品",
+                "千と千尋の神隠し",
+            ),
+            ("「千と千尋の神隠し」に似た映画", "千と千尋の神隠し"),
+            ("“Spirited Away”に似た映画", "Spirited Away"),
+        ] {
+            let extraction = extract_slots(question, &card(&[("anchor", "string")]));
+            assert_eq!(
+                extraction.values["anchor"].value,
+                SlotLiteral::Text(expected.into()),
+                "{question:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn clean_keeps_brackets_that_do_not_wrap_the_whole_value() {
+        assert_eq!(clean("本文検索で「shard」"), "本文検索で「shard」");
+        assert_eq!(
+            clean("「キーワード検索」で本文に graph"),
+            "「キーワード検索」で本文に graph"
+        );
+        assert_eq!(clean("「A」と「B」"), "「A」と「B」");
+        assert_eq!(clean("『「入れ子」』"), "入れ子");
     }
 
     #[test]
