@@ -571,6 +571,7 @@ fn anchor(question: &str) -> Vec<Candidate> {
     let patterns = [
         r"(?i)(?:fan of|recommend(?:ation)?s? (?:for|to) a fan of)\s+(?P<value>[^,;!?\n]+)",
         r"(?i)(?:similar to|close to|like|same vein as|same as|in the vein of|analogue of|analogous to|resembles?)\s+(?P<value>[^,;!?\n]+)",
+        r"(?P<value>[^、。]+?)(?:と同じ|と同一)(?:雑誌|掲載誌|出版社|magazine|imprint)",
         r"(?P<value>[^、。]+?)(?:に似|と似|に近い|みたい|っぽい)",
         r"(?P<value>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)*)\s+(?:has|have)\s+a\s+similar",
     ];
@@ -817,6 +818,19 @@ mod tests {
             assert_eq!(extraction.values["from"].value, SlotLiteral::Int(start));
             assert_eq!(extraction.values["to"].value, SlotLiteral::Int(start + 9));
         }
+    }
+
+    #[test]
+    fn same_magazine_anchor_extracts() {
+        let extraction = extract_slots(
+            "ドラゴンボールZ この世で一番強いヤツと同じ雑誌の作品",
+            &card(&[("anchor", "string")]),
+        );
+        assert_eq!(
+            extraction.values["anchor"].value,
+            SlotLiteral::Text("ドラゴンボールZ この世で一番強いヤツ".into())
+        );
+        assert_eq!(extraction.values["anchor"].rule, "anchor");
     }
 
     #[test]
