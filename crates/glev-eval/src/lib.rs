@@ -476,6 +476,62 @@ fn area_under_risk_coverage(outcomes: &[&Outcome]) -> f64 {
     total / ordered.len() as f64
 }
 
+/// One scored question with everything an offline analysis needs: the model's whole ranked
+/// distribution and whether its own rule abstained, independent of any threshold.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Row {
+    pub suite: String,
+    pub split: String,
+    pub lang: String,
+    pub question: String,
+    /// The expected operation; `None` for an out-of-scope question.
+    pub target: Option<String>,
+    /// The model's rule abstained, whatever the threshold.
+    pub rule_abstain: bool,
+    /// Operation ids and probabilities, most probable first.
+    pub ranked: Vec<(String, f64)>,
+}
+
+/// Scores `decider` on every routing case except the training split, one [`Row`] per case in
+/// fixture order.
+pub fn rows<D>(decider: &D, cases: &[Case]) -> Result<Vec<Row>, String>
+where
+    D: Decider<State = RoutingState>,
+{
+    let id = QuestionId::new(ROUTE_QUESTION_ID).map_err(|error| error.to_string())?;
+    let mut out = Vec::new();
+    for case in cases {
+        if !ROUTING_SUITES.contains(&case.suite.as_str()) || case.split == "train" {
+            continue;
+        }
+        let request = route_request(case.question.clone(), case.context.clone())
+            .map_err(|error| format!("{}: {error}", case.question))?;
+        let response = decider
+            .decide(&request)
+            .map_err(|error| format!("{}: {error}", case.question))?;
+        let judgement = response
+            .get(&id)
+            .ok_or_else(|| format!("{}: no routing judgement", case.question))?;
+        let Answer::Choice(distribution) = judgement.answer() else {
+            return Err(format!("{}: routing answer is not a choice", case.question));
+        };
+        out.push(Row {
+            suite: case.suite.clone(),
+            split: case.split.clone(),
+            lang: case.lang.clone(),
+            question: case.question.clone(),
+            target: case.in_domain_target().map(str::to_owned),
+            rule_abstain: judgement.abstain().is_some(),
+            ranked: distribution
+                .ranked()
+                .iter()
+                .map(|(key, probability)| (key.as_str().to_owned(), probability.get()))
+                .collect(),
+        });
+    }
+    Ok(out)
+}
+
 /// The metrics of every slice, keyed `suite/split` and `suite/split/lang`, plus `pooled/dev`
 /// and `pooled/test` (every dev split, every test split including `wild` and `blind/test`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -43,6 +43,7 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, nargs="+", default=[7, 11, 13, 17, 19, 23])
     parser.add_argument("--per-op", type=int, default=32)
     parser.add_argument("--per-kind", type=int, default=16)
+    parser.add_argument("--paraphrase-style", choices=("v1", "v2"), default="v1")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -53,7 +54,8 @@ def main() -> None:
             run("generate.py", ["--seed", str(seed), "--per-op", str(args.per_op), "--out", str(generated)])
             rows += [dict(row, source="generate") for row in read_jsonl(generated) if row.get("split") == "train"]
             paraphrased = Path(scratch) / f"paraphrase-{seed}.jsonl"
-            run("paraphrase_train.py", ["--seed", str(seed), "--per-kind", str(args.per_kind), "--out", str(paraphrased)])
+            run("paraphrase_train.py", ["--seed", str(seed), "--per-kind", str(args.per_kind),
+                                         "--style", args.paraphrase_style, "--out", str(paraphrased)])
             rows += [dict(row, source="paraphrase") for row in read_jsonl(paraphrased)]
     rows += [dict(row, source="real_movie") for row in read_jsonl(ROUTING / "data" / "real_movie_train.jsonl")]
 

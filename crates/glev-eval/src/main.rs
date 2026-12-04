@@ -14,10 +14,14 @@
 //! uncalibrated default); `--calibrate` tunes them for each model on the dev splits instead, and
 //! `--threshold <p>` uses one value everywhere. The output is a Markdown table, or JSON with
 //! `--json` (the format of `baselines/`). `--compare` prints paired differences (bootstrap
-//! interval and exact McNemar p) per slice, including `pooled/test`.
+//! interval and exact McNemar p) per slice, including `pooled/test`. `--rows` prints one JSON
+//! line per scored question instead (the model's ranked distribution and rule abstention, for
+//! threshold-free offline analysis).
 
 use glev_decide::Decider;
-use glev_eval::{Case, Scored, Thresholds, compare, default_cases, frozen_thresholds, score};
+use glev_eval::{
+    Case, Row, Scored, Thresholds, compare, default_cases, frozen_thresholds, rows, score,
+};
 use glev_general_router::{RoutingState, frozen_router};
 use glev_student::{Student, frozen_hybrid};
 
@@ -56,6 +60,20 @@ impl Model {
                 let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
                 let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;
                 scored(&student, cases, thresholds)
+            }
+        }
+    }
+}
+
+impl Model {
+    fn rows(&self, cases: &[Case]) -> Result<Vec<Row>, String> {
+        match self {
+            Self::Router => rows(frozen_router().map_err(|error| error.to_string())?, cases),
+            Self::Hybrid => rows(&frozen_hybrid().map_err(|error| error.to_string())?, cases),
+            Self::Student(path) => {
+                let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+                let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;
+                rows(&student, cases)
             }
         }
     }
@@ -151,6 +169,15 @@ fn main() -> Result<(), String> {
             None => Model::Router,
         }
     };
+    if arguments.iter().any(|argument| argument == "--rows") {
+        for row in model.rows(&cases)? {
+            println!(
+                "{}",
+                serde_json::to_string(&row).map_err(|error| error.to_string())?
+            );
+        }
+        return Ok(());
+    }
     let report = model.score(&cases, &thresholding)?.report();
     if json {
         let text = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
