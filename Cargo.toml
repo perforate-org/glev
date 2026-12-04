@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/glev-decide",
+    "crates/glev-eval",
     "crates/glev-general-router",
     "crates/glev-infer",
     "crates/tokenizer-probe",

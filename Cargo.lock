@@ -727,6 +727,16 @@ name = "glev-decide"
 version = "0.1.0"
 
 [[package]]
+name = "glev-eval"
+version = "0.1.0"
+dependencies = [
+ "glev-decide",
+ "glev-general-router",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "glev-general-router"
 version = "0.1.0"
 dependencies = [
