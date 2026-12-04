@@ -31,6 +31,9 @@ OOS_CUES = (
     "tv series", "tv show", "best movie", "best picture", "award", "oscar",
     "top recommended", "most recommended", "trailer", "ratings", "imdb",
     "hbo", "best", "containing", "casual movie", "good movie", "friday night", "non-stressing",
+    # Aggregates, writes and assistant requests (added with the blind suite).
+    "average", "mean", "median", "sum of", "oldest", "newest", "earliest", "largest", "smallest", "number of", "register", "save", "alarm", "reminder", "capital of", "convert",
+    "平均", "合計", "何件", "いくつ", "何個", "一番", "最も", "最小", "最古", "登録", "保存", "新しく", "換算", "アラーム",
 )
 
 
@@ -41,10 +44,20 @@ def _cue_hit(cue: str, text: str) -> bool:
     return cue in text
 
 
+def arithmetic(text: str, operators: str = "+\\-*/%") -> bool:
+    """Two numbers joined by an operator, except a year range (two four-digit numbers and a
+    hyphen), which is a filter, not a sum."""
+    import re
+    return any(
+        not (match.group(2) == "-" and len(match.group(1)) == 4 and len(match.group(3)) == 4)
+        for match in re.finditer(r"(\d+)\s*([" + operators + r"])\s*(\d+)", text)
+    )
+
+
 def cue_score(question: str) -> tuple[float, int]:
     lowered = question.lower()
     hits = sum(1 for cue in OOS_CUES if _cue_hit(cue, lowered))
-    if __import__("re").search(r"\d+\s*[+\-*/%]\s*\d+", lowered):
+    if arithmetic(lowered):
         hits += 1
     return min(1.0, hits / 2.0), hits
 
@@ -96,7 +109,7 @@ def gather(rows: list[dict], weights: list[float], mode: str) -> tuple[list[list
 def rule_abstain(question: str) -> bool:
     """Strong out-of-scope rule: unsupported write/meta questions and arithmetic."""
     lowered = question.lower()
-    if __import__("re").search(r"\d+\s*[+\-*/]\s*\d+", lowered):
+    if arithmetic(lowered, "+\\-*/"):
         return True
     if __import__("re").search(r"^\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\s*$", question):
         return True
