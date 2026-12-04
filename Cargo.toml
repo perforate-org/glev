@@ -4,6 +4,7 @@ members = [
     "crates/glev-decide",
     "crates/glev-eval",
     "crates/glev-general-router",
+    "crates/glev-student",
     "crates/glev-infer",
     "crates/tokenizer-probe",
     "kernels/crates/c",

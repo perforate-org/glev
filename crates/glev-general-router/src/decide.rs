@@ -105,6 +105,51 @@ pub fn route_request(
     Ok(Request::new(state, questions))
 }
 
+/// Answers a routing request with `probabilities`, the distribution a routing model gives over a
+/// context's operation cards. Every routing decider shares this: only the routing choice is
+/// supported, and the versioned out-of-scope rule marks the judgement as abstaining.
+pub fn answer_routing<F>(
+    model: ModelVersion,
+    request: &Request<RoutingState>,
+    probabilities: F,
+) -> Result<Response, DecideError>
+where
+    F: Fn(&str, &RoutingContext) -> Vec<(String, f64)>,
+{
+    let state = request.state();
+    let expected = route_question(state.context())
+        .map_err(|error| DecideError::InvalidState(error.to_string()))?;
+    let mut judgements = Vec::with_capacity(request.questions().len());
+    for (id, question) in request.questions().iter() {
+        // Only the routing choice over this context's cards is a question the routing models
+        // were trained for; anything else fails closed.
+        if question.kind() != expected.kind() {
+            return Err(DecideError::Unsupported {
+                question: id.clone(),
+                reason: "a routing model answers only the routing choice over the context's \
+                         operation cards"
+                    .to_owned(),
+            });
+        }
+        let entries = probabilities(state.question(), state.context())
+            .into_iter()
+            .map(|(id, probability)| {
+                let key = OptionKey::new(id)
+                    .map_err(|error| DecideError::InvalidAnswer(error.to_string()))?;
+                Ok((key, Probability::new(probability)?))
+            })
+            .collect::<Result<Vec<_>, DecideError>>()?;
+        let answer = Answer::Choice(Distribution::new(entries)?);
+        let judgement = if rule_abstain(state.question()) {
+            Judgement::abstaining(answer, AbstainReason::OutOfScopeRule)
+        } else {
+            Judgement::new(answer)
+        };
+        judgements.push((id.clone(), judgement));
+    }
+    Response::checked(model, judgements, request.questions())
+}
+
 impl Decider for Router {
     type State = RoutingState;
 
@@ -114,38 +159,8 @@ impl Decider for Router {
     }
 
     fn decide(&self, request: &Request<RoutingState>) -> Result<Response, DecideError> {
-        let state = request.state();
-        let expected = route_question(state.context())
-            .map_err(|error| DecideError::InvalidState(error.to_string()))?;
-        let mut judgements = Vec::with_capacity(request.questions().len());
-        for (id, question) in request.questions().iter() {
-            // Only the routing choice over this context's cards is a question the frozen
-            // feature model was trained for; anything else fails closed.
-            if question.kind() != expected.kind() {
-                return Err(DecideError::Unsupported {
-                    question: id.clone(),
-                    reason: "the general router answers only the routing choice over the \
-                             context's operation cards"
-                        .to_owned(),
-                });
-            }
-            let entries = self
-                .probabilities(state.question(), state.context())
-                .into_iter()
-                .map(|(id, probability)| {
-                    let key = OptionKey::new(id)
-                        .map_err(|error| DecideError::InvalidAnswer(error.to_string()))?;
-                    Ok((key, Probability::new(probability)?))
-                })
-                .collect::<Result<Vec<_>, DecideError>>()?;
-            let answer = Answer::Choice(Distribution::new(entries)?);
-            let judgement = if rule_abstain(state.question()) {
-                Judgement::abstaining(answer, AbstainReason::OutOfScopeRule)
-            } else {
-                Judgement::new(answer)
-            };
-            judgements.push((id.clone(), judgement));
-        }
-        Response::checked(Decider::model(self), judgements, request.questions())
+        answer_routing(Decider::model(self), request, |question, context| {
+            self.probabilities(question, context)
+        })
     }
 }
