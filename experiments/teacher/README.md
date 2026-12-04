@@ -30,8 +30,7 @@ python3 -I experiments/teacher/label.py --orders 1 \
 
 # 6. Train the student and score it with its own dev-tuned abstain thresholds
 cargo run --release -p glev-student --bin glev-student-train -- \
-  --corpus target/teacher/train-input.jsonl --teacher target/teacher/train-27b.jsonl --alpha 0.5 \
-  --dim 16 --buckets 8192 --out target/student/student.bin
+  --corpus target/teacher/train-input.jsonl --alpha 1 --out target/student/student.bin
 cargo run --release -p glev-eval -- --student target/student/student.bin --calibrate
 ```
 
@@ -40,7 +39,9 @@ The teacher is Clef 27B (`ggml-org/Clef-GGUF`, `Clef-Q4_K_M.gguf`, Apache-2.0), 
 96.9% top-1 in domain against Clef-Flash's 93.8%; both chose "none of these" for only about 80% of
 out-of-scope rows, so the student leaves out of scope to the versioned rule and its thresholds and
 the trainer drops the teacher's abstain mass. `--alpha` mixes the one-hot expected operation with
-the teacher distribution (1 = expected operation only).
+the teacher distribution (1 = expected operation only). On this corpus every alpha below 1 made
+the dev splits worse (27B reads several generated phrasings differently from their template's
+expected operation), so the chosen student uses `--alpha 1`; `--teacher` stays for a cleaner corpus.
 
 Each output line has the row index, the question, the averaged distribution over the operations
 and the abstain option, whether the top choice flipped between option orders, and the input

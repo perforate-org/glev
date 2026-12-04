@@ -68,8 +68,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             model_version: 1,
-            buckets: 1 << 14,
-            dim: 32,
+            buckets: 1 << 13,
+            dim: 16,
             epochs: 12,
             learning_rate: 0.05,
             base_learning_rate: 0.01,

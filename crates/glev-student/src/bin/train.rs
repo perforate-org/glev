@@ -2,8 +2,8 @@
 //!
 //! ```text
 //! glev-student-train --corpus target/teacher/train-input.jsonl \
-//!     [--teacher target/teacher/train-27b.jsonl --alpha 0.5] --out target/student/student.bin \
-//!     [--dim 32] [--buckets 16384] [--epochs 12] [--lr 0.05] [--base-lr 0.01] [--l2 1e-6] [--seed 7]
+//!     [--teacher target/teacher/train-27b.jsonl --alpha 1] --out target/student/student.bin \
+//!     [--dim 16] [--buckets 8192] [--epochs 12] [--lr 0.05] [--base-lr 0.01] [--l2 1e-6] [--seed 7]
 //! ```
 //!
 //! The corpus is `experiments/teacher/build_corpus.py`'s output; the teacher file is
@@ -46,7 +46,7 @@ fn parse() -> Result<Args, String> {
     let mut corpus = None;
     let mut teacher = None;
     let mut out = None;
-    let mut alpha = 0.5;
+    let mut alpha = 1.0;
     let mut config = Config::default();
     let mut arguments = std::env::args().skip(1);
     while let Some(flag) = arguments.next() {
