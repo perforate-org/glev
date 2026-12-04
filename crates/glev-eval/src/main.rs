@@ -6,7 +6,8 @@
 //! ```
 //!
 //! A model is `router` (the frozen general router, the default), `hybrid` (the shipped student
-//! ranking with the frozen router's confidence) or `student:<path>` (a `glev-student` artifact).
+//! ranking with the frozen router's confidence), `student:<path>` (a `glev-student` artifact) or
+//! `hybrid:<path>` (that artifact's ranking with the frozen router's confidence).
 //! The legacy spellings `--hybrid` and `--student <path>` still work.
 //!
 //! The cases are the frozen router's fixture plus the blind suite (`suites/blind-v1.jsonl`).
@@ -23,13 +24,20 @@ use glev_eval::{
     Case, Row, Scored, Thresholds, compare, default_cases, frozen_thresholds, rows, score,
 };
 use glev_general_router::{RoutingState, frozen_router};
-use glev_student::{Student, frozen_hybrid};
+use glev_student::{Hybrid, Student, frozen_hybrid};
 
 /// Which model to score.
 enum Model {
     Router,
     Hybrid,
     Student(String),
+    /// A student artifact's ranking with the frozen router's confidence (a hybrid candidate).
+    HybridWith(String),
+}
+
+fn read_student(path: &str) -> Result<Student, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+    Student::from_bytes(&bytes).map_err(|error| error.to_string())
 }
 
 impl Model {
@@ -37,10 +45,17 @@ impl Model {
         match text {
             "router" => Ok(Self::Router),
             "hybrid" => Ok(Self::Hybrid),
-            other => other
-                .strip_prefix("student:")
-                .map(|path| Self::Student(path.to_owned()))
-                .ok_or_else(|| format!("unknown model {other} (router, hybrid or student:<path>)")),
+            other => {
+                if let Some(path) = other.strip_prefix("student:") {
+                    Ok(Self::Student(path.to_owned()))
+                } else if let Some(path) = other.strip_prefix("hybrid:") {
+                    Ok(Self::HybridWith(path.to_owned()))
+                } else {
+                    Err(format!(
+                        "unknown model {other} (router, hybrid, student:<path> or hybrid:<path>)"
+                    ))
+                }
+            }
         }
     }
 
@@ -56,10 +71,11 @@ impl Model {
                 cases,
                 thresholds,
             ),
-            Self::Student(path) => {
-                let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
-                let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;
-                scored(&student, cases, thresholds)
+            Self::Student(path) => scored(&read_student(path)?, cases, thresholds),
+            Self::HybridWith(path) => {
+                let student = read_student(path)?;
+                let router = frozen_router().map_err(|error| error.to_string())?;
+                scored(&Hybrid::new(&student, router), cases, thresholds)
             }
         }
     }
@@ -70,10 +86,11 @@ impl Model {
         match self {
             Self::Router => rows(frozen_router().map_err(|error| error.to_string())?, cases),
             Self::Hybrid => rows(&frozen_hybrid().map_err(|error| error.to_string())?, cases),
-            Self::Student(path) => {
-                let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
-                let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;
-                rows(&student, cases)
+            Self::Student(path) => rows(&read_student(path)?, cases),
+            Self::HybridWith(path) => {
+                let student = read_student(path)?;
+                let router = frozen_router().map_err(|error| error.to_string())?;
+                rows(&Hybrid::new(&student, router), cases)
             }
         }
     }

@@ -3,7 +3,8 @@
 //! ```text
 //! glev-student-train --corpus target/teacher/train-input.jsonl \
 //!     [--teacher target/teacher/train-27b.jsonl --alpha 1] --out target/student/student.bin \
-//!     [--dim 16] [--buckets 8192] [--epochs 12] [--lr 0.05] [--base-lr 0.01] [--l2 1e-6] [--seed 7]
+//!     [--dim 16] [--buckets 8192] [--epochs 12] [--lr 0.05] [--base-lr 0.01] [--l2 1e-6] [--seed 7] \
+//!     [--model-version 1]
 //! ```
 //!
 //! The corpus is `experiments/teacher/build_corpus.py`'s output; the teacher file is
@@ -71,6 +72,7 @@ fn parse() -> Result<Args, String> {
             "--l2" => config.l2 = number(value()?)?,
             "--init" => config.init_scale = number(value()?)?,
             "--seed" => config.seed = whole(value()?)?,
+            "--model-version" => config.model_version = small(value()?)?,
             other => return Err(format!("unknown argument {other}")),
         }
     }

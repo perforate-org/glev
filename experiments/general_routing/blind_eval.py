@@ -6,7 +6,9 @@ The fixture's real-style slices are small (14 to 106 questions each, so a 95% in
 is several points to twenty points wide) and the synthetic slices reuse the generator's own
 templates. This suite is the yardstick for comparing models:
 
-- eight domains that no other generator or fixture uses (dev: the first four, test: the rest);
+- eight domains that no other generator or fixture uses (dev: the first four, test: the rest),
+  and the templates split the same way (dev: even-numbered, test: odd-numbered), so a fix tuned
+  on dev phrasings is not rewarded on test;
 - half the domains describe their operations with reworded cards (other ids, other descriptions,
   another card order), so a model cannot lean on the training catalogs' wording;
 - every question comes from templates written for this suite only (five English and five
@@ -37,7 +39,7 @@ from context import (
     RoutingContext,
 )
 
-FILLS_PER_TEMPLATE = 2
+FILLS_PER_TEMPLATE = 4
 
 
 @dataclass(frozen=True)
@@ -340,23 +342,32 @@ def generate(seed: int) -> list[dict]:
     for domain in DOMAINS:
         rng = random.Random(f"{seed}:{domain.name}:blind")
         split = "dev" if domain.name in DEV_DOMAINS else "test"
+        # Templates are split too: dev domains use the even-numbered ones, test domains the
+        # odd-numbered ones, so nothing tuned on dev phrasings carries over to test for free.
+        parity = 0 if split == "dev" else 1
         context = _context(domain, rng)
         cards = _cards(domain)
         base = {"suite": "blind", "split": split, "domain": domain.name, "context": context}
         for kind in OPS:
             for index, (lang, template) in enumerate(TEMPLATES[kind]):
+                if index % 2 != parity:
+                    continue
                 for _ in range(FILLS_PER_TEMPLATE):
                     rows.append(dict(
                         base, question=template.format(**_fill(domain, rng)), lang=lang,
                         expected_op=cards[kind].id, oos=False, template=f"{kind}/{index}",
                     ))
         for index, (lang, template) in enumerate(NEAR_OOS):
+            if index % 2 != parity:
+                continue
             for _ in range(FILLS_PER_TEMPLATE):
                 rows.append(dict(
                     base, question=template.format(**_fill(domain, rng)), lang=lang,
                     expected_op="none-of-these", oos=True, template=f"near-oos/{index}",
                 ))
         for index, (lang, question) in enumerate(FAR_OOS):
+            if index % 2 != parity:
+                continue
             rows.append(dict(
                 base, question=question, lang=lang, expected_op="none-of-these", oos=True,
                 template=f"far-oos/{index}",

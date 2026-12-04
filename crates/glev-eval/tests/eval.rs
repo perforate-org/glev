@@ -181,7 +181,7 @@ fn the_blind_suite_is_large_and_disjoint() {
     for split in ["blind/dev", "blind/test"] {
         let slice = &report.slices[split];
         assert!(
-            slice.in_domain >= 400 && slice.oos >= 70,
+            slice.in_domain >= 400 && slice.oos >= 50,
             "{split}: {slice:?}"
         );
         assert!(report.slices.contains_key(&format!("{split}/ja")));
