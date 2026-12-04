@@ -122,6 +122,38 @@ pub const OOS_CUES: &[&str] = &[
     "good movie",
     "friday night",
     "non-stressing",
+    // Aggregates, writes and assistant requests the read-only catalog never serves (added with
+    // the blind suite, crates/glev-eval/suites/blind-v1.jsonl).
+    "average",
+    "mean",
+    "median",
+    "sum of",
+    "oldest",
+    "newest",
+    "earliest",
+    "largest",
+    "smallest",
+    "number of",
+    "register",
+    "save",
+    "alarm",
+    "reminder",
+    "capital of",
+    "convert",
+    "平均",
+    "合計",
+    "何件",
+    "いくつ",
+    "何個",
+    "一番",
+    "最も",
+    "最小",
+    "最古",
+    "登録",
+    "保存",
+    "新しく",
+    "換算",
+    "アラーム",
 ];
 
 struct Cue {
@@ -170,11 +202,18 @@ pub fn cue_score(question: &str) -> (f64, usize) {
     ((hits as f64 / 2.0).min(1.0), hits)
 }
 
+/// Two numbers joined by an operator, except a year range (`1992-1995`: two four-digit numbers
+/// joined by a hyphen), which is a filter, not a sum.
 fn arithmetic(text: &str) -> bool {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN
-        .get_or_init(|| Regex::new(r"\d+\s*[+\-*/%]\s*\d+").expect("arithmetic regex"))
-        .is_match(text)
+        .get_or_init(|| Regex::new(r"(\d+)\s*([+\-*/%])\s*(\d+)").expect("arithmetic regex"))
+        .captures_iter(text)
+        .any(|captures| {
+            let digits = |index: usize| captures.get(index).map_or(0, |group| group.len());
+            let hyphen = captures.get(2).is_some_and(|group| group.as_str() == "-");
+            !(hyphen && digits(1) == 4 && digits(3) == 4)
+        })
 }
 
 fn person_name_cue(question: &str) -> bool {
@@ -220,6 +259,33 @@ mod tests {
             "drama movie with high ratings",
         ] {
             assert!(rule_abstain(question), "expected OOS: {question}");
+        }
+    }
+
+    #[test]
+    fn aggregates_writes_and_assistant_requests_abstain() {
+        for question in [
+            "What is the average year of league matches?",
+            "Register a new album called Blue.",
+            "Set an alarm for 6:30 tomorrow.",
+            "leagueのmatchesで一番古いのはいつ？",
+            "albumsは全部で何件ある？",
+            "Compilersというcourseを新しく登録して",
+            "What is 12 + 30?",
+            "What is 1995 - 30?",
+        ] {
+            assert!(rule_abstain(question), "expected OOS: {question}");
+        }
+    }
+
+    #[test]
+    fn year_ranges_are_filters_not_arithmetic() {
+        for question in [
+            "What electronic albums do we have from 1992-1995?",
+            "I need papers from 2003-2007 in ML.",
+            "Traverse REMATCH_OF from Derby Day up to depth 3.",
+        ] {
+            assert!(!rule_abstain(question), "unexpected OOS: {question}");
         }
     }
 

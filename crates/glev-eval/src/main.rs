@@ -1,89 +1,206 @@
-//! Prints the routing evaluation of the frozen general router.
+//! Prints the routing evaluation of a Glev routing model, or compares two.
 //!
-//! `glev-eval` prints a Markdown table; `glev-eval --json` prints the report as JSON (the format
-//! of `baselines/`). `--student <path>` scores a `glev-student` artifact instead, and
-//! `--calibrate` tunes the abstain thresholds for the scored model on the dev splits instead of
-//! using the frozen router's (`expected.json`); `--threshold <p>` uses one threshold everywhere
-//! (an uncalibrated graph's default). `--hybrid` scores the shipped hybrid (student ranking,
-//! frozen router confidence).
-
-use std::path::Path;
+//! ```text
+//! glev-eval [MODEL] [--calibrate | --threshold <p>] [--json]
+//! glev-eval --compare <BASELINE> <CANDIDATE> [--calibrate | --threshold <p>] [--json]
+//! ```
+//!
+//! A model is `router` (the frozen general router, the default), `hybrid` (the shipped student
+//! ranking with the frozen router's confidence), `student:<path>` (a `glev-student` artifact) or
+//! `hybrid:<path>` (that artifact's ranking with the frozen router's confidence).
+//! The legacy spellings `--hybrid` and `--student <path>` still work.
+//!
+//! The cases are the frozen router's fixture plus the blind suite (`suites/blind-v1.jsonl`).
+//! Thresholds are the frozen router's calibrated ones (`expected.json`; the blind suite gets the
+//! uncalibrated default); `--calibrate` tunes them for each model on the dev splits instead, and
+//! `--threshold <p>` uses one value everywhere. The output is a Markdown table, or JSON with
+//! `--json` (the format of `baselines/`). `--compare` prints paired differences (bootstrap
+//! interval and exact McNemar p) per slice, including `pooled/test`. `--rows` prints one JSON
+//! line per scored question instead (the model's ranked distribution and rule abstention, for
+//! threshold-free offline analysis).
 
 use glev_decide::Decider;
-use glev_eval::{Case, Report, Thresholds, evaluate, load_cases};
-use glev_general_router::RoutingState;
-use glev_general_router::frozen_router;
-use glev_student::{Student, frozen_hybrid};
+use glev_eval::{
+    Case, Row, Scored, Thresholds, compare, default_cases, frozen_thresholds, rows, score,
+};
+use glev_general_router::{RoutingState, frozen_router};
+use glev_student::{Hybrid, Student, frozen_hybrid};
 
-fn main() -> Result<(), String> {
-    let fixtures =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../glev-general-router/tests/fixtures");
-    let cases = load_cases(&fixtures.join("cases.jsonl"))?;
-    let frozen = Thresholds::from_expected(&fixtures.join("expected.json"))?;
-    let arguments = std::env::args().collect::<Vec<_>>();
-    let student = arguments
+/// Which model to score.
+enum Model {
+    Router,
+    Hybrid,
+    Student(String),
+    /// A student artifact's ranking with the frozen router's confidence (a hybrid candidate).
+    HybridWith(String),
+}
+
+fn read_student(path: &str) -> Result<Student, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+    Student::from_bytes(&bytes).map_err(|error| error.to_string())
+}
+
+impl Model {
+    fn parse(text: &str) -> Result<Self, String> {
+        match text {
+            "router" => Ok(Self::Router),
+            "hybrid" => Ok(Self::Hybrid),
+            other => {
+                if let Some(path) = other.strip_prefix("student:") {
+                    Ok(Self::Student(path.to_owned()))
+                } else if let Some(path) = other.strip_prefix("hybrid:") {
+                    Ok(Self::HybridWith(path.to_owned()))
+                } else {
+                    Err(format!(
+                        "unknown model {other} (router, hybrid, student:<path> or hybrid:<path>)"
+                    ))
+                }
+            }
+        }
+    }
+
+    fn score(&self, cases: &[Case], thresholds: &Thresholding) -> Result<Scored, String> {
+        match self {
+            Self::Router => scored(
+                frozen_router().map_err(|error| error.to_string())?,
+                cases,
+                thresholds,
+            ),
+            Self::Hybrid => scored(
+                &frozen_hybrid().map_err(|error| error.to_string())?,
+                cases,
+                thresholds,
+            ),
+            Self::Student(path) => scored(&read_student(path)?, cases, thresholds),
+            Self::HybridWith(path) => {
+                let student = read_student(path)?;
+                let router = frozen_router().map_err(|error| error.to_string())?;
+                scored(&Hybrid::new(&student, router), cases, thresholds)
+            }
+        }
+    }
+}
+
+impl Model {
+    fn rows(&self, cases: &[Case]) -> Result<Vec<Row>, String> {
+        match self {
+            Self::Router => rows(frozen_router().map_err(|error| error.to_string())?, cases),
+            Self::Hybrid => rows(&frozen_hybrid().map_err(|error| error.to_string())?, cases),
+            Self::Student(path) => rows(&read_student(path)?, cases),
+            Self::HybridWith(path) => {
+                let student = read_student(path)?;
+                let router = frozen_router().map_err(|error| error.to_string())?;
+                rows(&Hybrid::new(&student, router), cases)
+            }
+        }
+    }
+}
+
+/// Where the abstain thresholds come from.
+enum Thresholding {
+    Fixed(Thresholds),
+    Calibrated,
+}
+
+fn scored<D>(decider: &D, cases: &[Case], thresholding: &Thresholding) -> Result<Scored, String>
+where
+    D: Decider<State = RoutingState>,
+{
+    let calibrated;
+    let thresholds = match thresholding {
+        Thresholding::Fixed(thresholds) => thresholds,
+        Thresholding::Calibrated => {
+            calibrated = Thresholds::calibrate(decider, cases)?;
+            eprintln!(
+                "{}: calibrated thresholds {:?}",
+                decider.model().name(),
+                calibrated.by_suite()
+            );
+            &calibrated
+        }
+    };
+    score(decider, cases, thresholds)
+}
+
+/// The value after `flag`, if the flag is present.
+fn value_of<'a>(arguments: &'a [String], flag: &str) -> Result<Option<&'a String>, String> {
+    arguments
         .iter()
-        .position(|argument| argument == "--student")
-        .map(|index| arguments.get(index + 1).ok_or("--student needs a path"))
-        .transpose()?;
-    let calibrate = arguments.iter().any(|argument| argument == "--calibrate");
-    let frozen = match arguments
-        .iter()
-        .position(|argument| argument == "--threshold")
-    {
-        Some(index) => Thresholds::uniform(
+        .position(|argument| argument == flag)
+        .map(|index| {
             arguments
                 .get(index + 1)
-                .ok_or("--threshold needs a value")?
-                .parse::<f64>()
-                .map_err(|error| error.to_string())?,
-        ),
-        None => frozen,
+                .ok_or_else(|| format!("{flag} needs a value"))
+        })
+        .transpose()
+}
+
+fn main() -> Result<(), String> {
+    let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    let cases = default_cases()?;
+    let thresholding = if arguments.iter().any(|argument| argument == "--calibrate") {
+        Thresholding::Calibrated
+    } else if let Some(value) = value_of(&arguments, "--threshold")? {
+        Thresholding::Fixed(Thresholds::uniform(
+            value.parse::<f64>().map_err(|error| error.to_string())?,
+        ))
+    } else {
+        Thresholding::Fixed(frozen_thresholds()?)
     };
-    let hybrid = arguments.iter().any(|argument| argument == "--hybrid");
-    let report = match student {
-        None if hybrid => score(
-            &frozen_hybrid().map_err(|error| error.to_string())?,
-            &cases,
-            frozen,
-            calibrate,
-        )?,
-        Some(path) => {
-            let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
-            let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;
-            score(&student, &cases, frozen, calibrate)?
+    let json = arguments.iter().any(|argument| argument == "--json");
+
+    if let Some(index) = arguments
+        .iter()
+        .position(|argument| argument == "--compare")
+    {
+        let model = |offset: usize| {
+            arguments
+                .get(index + offset)
+                .ok_or("--compare needs a baseline and a candidate")
+                .map_err(str::to_owned)
+                .and_then(|text| Model::parse(text))
+        };
+        let baseline = model(1)?.score(&cases, &thresholding)?;
+        let candidate = model(2)?.score(&cases, &thresholding)?;
+        let comparison = compare(&baseline, &candidate)?;
+        if json {
+            let text =
+                serde_json::to_string_pretty(&comparison).map_err(|error| error.to_string())?;
+            println!("{text}");
+        } else {
+            print!("{}", comparison.to_markdown());
         }
-        None => score(
-            frozen_router().map_err(|error| error.to_string())?,
-            &cases,
-            frozen,
-            calibrate,
-        )?,
+        return Ok(());
+    }
+
+    let model = if let Some(path) = value_of(&arguments, "--student")? {
+        Model::Student(path.clone())
+    } else if arguments.iter().any(|argument| argument == "--hybrid") {
+        Model::Hybrid
+    } else {
+        match arguments
+            .first()
+            .filter(|argument| !argument.starts_with("--"))
+        {
+            Some(text) => Model::parse(text)?,
+            None => Model::Router,
+        }
     };
-    if arguments.iter().any(|argument| argument == "--json") {
-        let json = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
-        println!("{json}");
+    if arguments.iter().any(|argument| argument == "--rows") {
+        for row in model.rows(&cases)? {
+            println!(
+                "{}",
+                serde_json::to_string(&row).map_err(|error| error.to_string())?
+            );
+        }
+        return Ok(());
+    }
+    let report = model.score(&cases, &thresholding)?.report();
+    if json {
+        let text = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+        println!("{text}");
     } else {
         print!("{}", report.to_markdown());
     }
     Ok(())
-}
-
-fn score<D>(
-    decider: &D,
-    cases: &[Case],
-    frozen: Thresholds,
-    calibrate: bool,
-) -> Result<Report, String>
-where
-    D: Decider<State = RoutingState>,
-{
-    let thresholds = if calibrate {
-        let tuned = Thresholds::calibrate(decider, cases)?;
-        eprintln!("calibrated thresholds: {:?}", tuned.by_suite());
-        tuned
-    } else {
-        frozen
-    };
-    evaluate(decider, cases, &thresholds)
 }

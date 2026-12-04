@@ -125,6 +125,19 @@ Measured with seed 7, 600 epochs, real-dev threshold calibration:
 The gate is not regenerated or edited. The threshold boundary treats a score equal to the threshold
 as abstain, so the 0.243 dev OOS floor cannot leak through a strict `<` comparison.
 
+## Blind suite (evaluation-only)
+
+`blind_eval.py` writes `crates/glev-eval/suites/blind-v1.jsonl` (955 questions: 841 in scope,
+114 out of scope, English and Japanese). Its eight domains, half of its catalogs' wording and all
+of its templates appear nowhere else, so it measures routing on schemas, cards and
+phrasings a model never saw. Most out-of-scope questions are near the domain (counting, writing,
+translating, aggregating the graph's own items). The first four domains with the
+even-numbered templates are `blind/dev` (for thresholds and model choice); the other four domains
+with the odd-numbered templates are `blind/test`. `glev-eval` scores it with the fixture and
+reports `pooled/dev` and `pooled/test`; `glev-eval --compare router hybrid` gives paired
+differences with bootstrap intervals and McNemar p-values. `build_corpus.py` drops its questions,
+and nothing trains on it.
+
 ## Real demo catalogs (evaluation-only)
 
 `real_catalogs.py` mirrors the checked-in `demo/movies` and `demo/knowledge` graph types and
