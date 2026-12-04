@@ -14,6 +14,7 @@ path = "src/bin/train.rs"
 
 [dependencies]
 glev-decide = { path = "../glev-decide" }
+glev-embed = { path = "../glev-embed" }
 glev-general-router = { path = "../glev-general-router" }
 serde.workspace = true
 serde_json.workspace = true

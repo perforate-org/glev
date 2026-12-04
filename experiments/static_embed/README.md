@@ -68,3 +68,11 @@ element operations, well under 0.1M wasm instructions. Card vectors must be cach
 (a card is ~30–60 tokens; tokenizing six per question would cost ~20–35M). So ≈ 2–6M per question,
 dominated by the stock tokenizer; a hand-written WordPiece for `mrl` should be much cheaper (not
 measured).
+
+## Implemented (`glev-hybrid` v3)
+
+`mrl@128`, `w = 6`, scripts-pruned rows, INT8 with one scale is shipped in `crates/glev-embed`
+and used by `glev_student::frozen_hybrid()`. Its top-1 equals this script's
+(`--dims 128 --quant int8-global --keep scripts`) on all 1,424 scored rows (smallest margin
+between the first two scores 0.0048), and `glev-eval --compare hybrid-v2 hybrid` reproduces the
+table above. `wordpiece_fixture.py` writes the tokenizer parity fixture.

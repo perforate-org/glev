@@ -1,0 +1,41 @@
+# glev-embed
+
+Static word embeddings for Gleaph routing: a hand-written BERT WordPiece tokenizer and an INT8
+token table. A text's vector is the mean of its tokens' rows (`[UNK]` and pruned rows skipped);
+question and card are compared by cosine. The hybrid route (`glev-student`, `glev-hybrid` v3)
+ranks cards by `ln p_student + w · cos` and keeps the frozen router's confidence, so abstain
+thresholds keep their meaning.
+
+## Shipped artifact
+
+`artifacts/mrl128-v1.bin` (11.4 MB, provenance in `artifacts/mrl128-v1.json`, attribution in
+`NOTICE`): `sentence-transformers/static-similarity-mrl-multilingual-v1` (Apache-2.0), first 128
+Matryoshka dimensions, 75,512 of 105,879 rows (Latin, kana, CJK pieces), INT8 with one scale,
+`w = 6`, plus the full 105,879-entry vocabulary. Loaded and verified by `frozen_embedding()`.
+
+Format `GLEVEMB1` (`src/artifact.rs`): magic, version, tokenizer spec version, vocabulary and row
+counts, dim, f32 scale, f32 weight, SHA-256 of the source `tokenizer.json`, the vocabulary sorted
+for binary search, the INT8 table row-major, and a SHA-256 trailer. Loading checks every bound and
+the checksum and returns an error; it does not panic.
+
+```sh
+M=<model dir>/0_StaticEmbedding
+cargo run --release -p glev-embed --bin glev-embed-export -- --tokenizer $M/tokenizer.json \
+    --safetensors $M/model.safetensors --dim 128 --weight 6 --keep scripts \
+    --out crates/glev-embed/artifacts/mrl128-v1.bin
+```
+
+## Tokenizer parity
+
+`src/wordpiece.rs` reproduces Hugging Face `tokenizers` for this pipeline (special tokens,
+`BertNormalizer`, `BertPreTokenizer`, `WordPiece`) with the same Unicode tables
+(`unicode_categories`, `unicode-normalization-alignments`). `tests/wordpiece.rs` checks the ids
+of every question of the router fixture and the blind suite, every card text and 39 edge cases
+against `tests/fixtures/wordpiece-ids.json`, written by
+`experiments/static_embed/wordpiece_fixture.py` with `tokenizers` 0.23.3.
+
+## Cost (PocketIC, wasm32)
+
+First use (checksum and decode): ~0.99B instructions. Per question: WordPiece ~0.2M, question
+vector ~0.25M, each uncached card ~0.54M (card vectors are cached by the SHA-256 of the card text,
+up to 4,096 entries). See `crates/hybrid-probe`.
