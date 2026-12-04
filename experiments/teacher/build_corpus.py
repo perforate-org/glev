@@ -7,7 +7,8 @@ Sources (all synthetic or hand-written, no user data):
 - `data/real_movie_train.jsonl`.
 
 Rows are deduplicated by (question, context), and any question that the fixture uses outside its
-`train` split is dropped. Each output row keeps a `source` field. The same corpus is what
+`train` split, or that the blind suite (`crates/glev-eval/suites/blind-v1.jsonl`) uses, is
+dropped. Each output row keeps a `source` field. The same corpus is what
 `label.py` labels with the teacher and what `glev-student-train` reads.
 
     python3 -I experiments/teacher/build_corpus.py --out target/teacher/train-input.jsonl
@@ -26,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ROUTING = ROOT / "experiments" / "general_routing"
 FIXTURE = ROOT / "crates" / "glev-general-router" / "tests" / "fixtures" / "cases.jsonl"
+BLIND = ROOT / "crates" / "glev-eval" / "suites" / "blind-v1.jsonl"
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -56,6 +58,7 @@ def main() -> None:
     rows += [dict(row, source="real_movie") for row in read_jsonl(ROUTING / "data" / "real_movie_train.jsonl")]
 
     held_out = {row["question"] for row in read_jsonl(FIXTURE) if row.get("split") != "train"}
+    held_out |= {row["question"] for row in read_jsonl(BLIND)}
     seen: set[tuple[str, str]] = set()
     corpus: list[dict] = []
     dropped = 0
@@ -74,7 +77,7 @@ def main() -> None:
         for row in corpus:
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
     counts = Counter((row["source"], row.get("lang", "")) for row in corpus)
-    print(f"wrote {len(corpus)} rows to {args.out} (dropped {dropped} fixture dev/test questions)")
+    print(f"wrote {len(corpus)} rows to {args.out} (dropped {dropped} held-out questions)")
     for (source, lang), count in sorted(counts.items()):
         print(f"  {source}/{lang}: {count}")
 

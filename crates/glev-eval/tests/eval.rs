@@ -1,23 +1,18 @@
-use std::path::Path;
-
 use glev_decide::{
     Answer, DecideError, Decider, Distribution, Judgement, ModelVersion, OptionKey, Probability,
     Request, Response,
 };
-use glev_eval::{Case, Report, Thresholds, evaluate, load_cases};
+use glev_eval::{
+    Case, Report, Thresholds, compare, default_cases, evaluate, frozen_thresholds, score,
+};
 use glev_general_router::{RoutingState, frozen_router};
-
-fn fixtures() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../glev-general-router/tests/fixtures")
-}
 
 /// The committed baseline is what the frozen router scores; a candidate model is compared
 /// against this file.
 #[test]
 fn the_frozen_router_reproduces_its_baseline() {
-    let cases = load_cases(&fixtures().join("cases.jsonl")).expect("cases");
-    let thresholds =
-        Thresholds::from_expected(&fixtures().join("expected.json")).expect("thresholds");
+    let cases = default_cases().expect("cases");
+    let thresholds = frozen_thresholds().expect("thresholds");
     let report = evaluate(frozen_router().expect("router"), &cases, &thresholds).expect("report");
     let baseline: Report =
         serde_json::from_str(include_str!("../baselines/general-router-v1.json"))
@@ -40,12 +35,23 @@ fn the_frozen_router_reproduces_its_baseline() {
     );
     for (slice, metrics) in actual {
         for (name, value) in metrics.as_object().expect("metrics") {
-            let want = expected[slice][name].as_f64().expect("number");
-            let got = value.as_f64().expect("number");
-            assert!(
-                (got - want).abs() <= 1e-12,
-                "{slice}.{name}: {got} != baseline {want}"
-            );
+            // Intervals are pairs; compare them element by element.
+            let flatten = |value: &serde_json::Value| match value {
+                serde_json::Value::Array(items) => items
+                    .iter()
+                    .map(|item| item.as_f64().expect("number"))
+                    .collect(),
+                other => vec![other.as_f64().expect("number")],
+            };
+            for (got, want) in flatten(value)
+                .into_iter()
+                .zip(flatten(&expected[slice][name]))
+            {
+                assert!(
+                    (got - want).abs() <= 1e-12,
+                    "{slice}.{name}: {got} != baseline {want}"
+                );
+            }
         }
     }
 }
@@ -132,4 +138,73 @@ fn metrics_follow_their_definitions() {
     assert!(close(slice.brier, brier));
     // Most confident first: 0.9 right, 0.9 wrong, 0.6 right → risks 0, 1/2, 1/3.
     assert!(close(slice.aurc, (0.0 + 0.5 + 1.0 / 3.0) / 3.0));
+    // In-scope scores 0.9, 0.6, 0.9 against the out-of-scope 0.95: no pair ranks right.
+    assert!(close(slice.oos_auroc, 0.0));
+    // Wilson interval of 2/3: (0.2077, 0.9385).
+    assert!((slice.top1_ci.0 - 0.2077).abs() < 1e-3 && (slice.top1_ci.1 - 0.9385).abs() < 1e-3);
+    // The pooled test slice holds the same rows.
+    assert_eq!(report.slices["pooled/test"], *slice);
+}
+
+#[test]
+fn a_model_compared_with_itself_differs_by_nothing() {
+    let cases = vec![
+        case("right and sure", "a", false),
+        case("wrong and sure", "a", false),
+        case("out of scope", "none-of-these", true),
+    ];
+    let thresholds: Thresholds =
+        serde_json::from_value(serde_json::json!({"gate": 0.7})).expect("thresholds");
+    let scored = score(&Scripted, &cases, &thresholds).expect("scored");
+    let comparison = compare(&scored, &scored).expect("comparison");
+    let slice = &comparison.slices["gate/real_test"];
+    assert_eq!(slice.top1.rows, 2);
+    assert_eq!(slice.decided_right.rows, 3);
+    for rate in [&slice.top1, &slice.oos_abstain, &slice.decided_right] {
+        assert_eq!(rate.difference, 0.0);
+        assert_eq!(rate.difference_ci, (0.0, 0.0));
+        assert_eq!(rate.p_value, 1.0);
+    }
+}
+
+/// The blind suite keeps its shape: unseen schemas split by domain, both languages, out-of-scope
+/// questions on both splits, and no question shared with the frozen router's fixture.
+#[test]
+fn the_blind_suite_is_large_and_disjoint() {
+    let cases = default_cases().expect("cases");
+    let report = evaluate(
+        frozen_router().expect("router"),
+        &cases,
+        &frozen_thresholds().expect("thresholds"),
+    )
+    .expect("report");
+    for split in ["blind/dev", "blind/test"] {
+        let slice = &report.slices[split];
+        assert!(
+            slice.in_domain >= 400 && slice.oos >= 70,
+            "{split}: {slice:?}"
+        );
+        assert!(report.slices.contains_key(&format!("{split}/ja")));
+    }
+    let blind = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("suites/blind-v1.jsonl"),
+    )
+    .expect("blind suite");
+    let fixture = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../glev-general-router/tests/fixtures/cases.jsonl"),
+    )
+    .expect("fixture");
+    let questions = |text: &str| {
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).expect("row")["question"]
+                    .as_str()
+                    .expect("question")
+                    .to_owned()
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert!(questions(&blind).is_disjoint(&questions(&fixture)));
 }
