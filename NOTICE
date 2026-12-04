@@ -5,3 +5,11 @@ This product includes a model derived from Laya
 (https://huggingface.co/convaiinnovations/laya), licensed under the Apache License, Version 2.0.
 The model was distilled, extended with slot tags, quantized to INT8 and packaged for wasm32 by the
 Gleaph project. Upstream attribution and the Apache-2.0 NOTICE must be retained in redistributions.
+
+This product includes data derived from sentence-transformers/static-similarity-mrl-multilingual-v1
+(https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1, revision
+b68f4122911bcffcd6e1f695f2d99cd6788972d8), licensed under the Apache License, Version 2.0, and its
+bert-base-multilingual-uncased WordPiece vocabulary. The token embedding table was truncated to its
+first 128 Matryoshka dimensions, restricted to Latin, kana and CJK pieces, quantized to INT8 and
+repackaged by the Gleaph project (crates/glev-embed/artifacts/mrl128-v1.bin; provenance and
+checksums in crates/glev-embed/artifacts/mrl128-v1.json).

@@ -1,0 +1,35 @@
+{
+  "artifact": {
+    "file": "mrl128-v1.bin",
+    "sha256": "2ef89730f5121257b7d4f18d6b0343ba28da226f2424d2f6f04dff27f14e00ca",
+    "bytes": 11417649,
+    "format": "GLEVEMB1 (crates/glev-embed/src/artifact.rs)",
+    "model_version": 1,
+    "tokenizer_spec_version": 1,
+    "vocab": 105879,
+    "rows": 75512,
+    "dim": 128,
+    "quantization": "int8, one absmax scale over all 105,879 rows of the first 128 columns, round half to even",
+    "scale": 1.218049168586731,
+    "weight": 6.0,
+    "rows_kept": "pieces made only of U+0000-024F, U+2000-206F, U+3000-30FF, U+3400-9FFF, U+FF00-FFEF, U+2581 (the tokenizer keeps the whole vocabulary)"
+  },
+  "source": {
+    "model": "sentence-transformers/static-similarity-mrl-multilingual-v1",
+    "url": "https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1",
+    "revision": "b68f4122911bcffcd6e1f695f2d99cd6788972d8",
+    "license": "Apache-2.0",
+    "authors": "Tom Aarsen / Hugging Face (Sentence Transformers)",
+    "files": {
+      "0_StaticEmbedding/model.safetensors": "8245ab78ee71dded845a82d2270fcb9e785b29dad0e1619f69d5390c47d9ba00",
+      "0_StaticEmbedding/tokenizer.json": "11aaf894a4ccf3d95e8830e27c0f8152791fbbff2b988e29a265580b86edd216"
+    },
+    "tokenizer": "bert-base-multilingual-uncased WordPiece (BertNormalizer lowercase + strip accents + CJK split, BertPreTokenizer)",
+    "tokenizer_sha256": "11aaf894a4ccf3d95e8830e27c0f8152791fbbff2b988e29a265580b86edd216",
+    "modifications": "Matryoshka truncation to the first 128 dimensions, rows pruned to the scripts above, quantized to INT8, repackaged with the vocabulary in the GLEVEMB1 format"
+  },
+  "export": {
+    "command": "glev-embed-export --tokenizer <model>/0_StaticEmbedding/tokenizer.json --safetensors <model>/0_StaticEmbedding/model.safetensors --dim 128 --weight 6 --keep scripts --out mrl128-v1.bin"
+  },
+  "selection": "dim 128 and w = 6 chosen on pooled dev top-1 (dev, real_dev, blind/dev) by experiments/static_embed/embed_eval.py; w is the smallest grid value attaining the dev optimum"
+}

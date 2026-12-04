@@ -51,6 +51,7 @@ pub fn frozen_student() -> Result<&'static Student, ArtifactError> {
 pub enum HybridError {
     Student(ArtifactError),
     Router(glev_general_router::artifact::ArtifactError),
+    Embedding(glev_embed::ArtifactError),
 }
 
 impl std::fmt::Display for HybridError {
@@ -58,14 +59,25 @@ impl std::fmt::Display for HybridError {
         match self {
             Self::Student(error) => write!(formatter, "invalid student artifact: {error}"),
             Self::Router(error) => error.fmt(formatter),
+            Self::Embedding(error) => write!(formatter, "invalid embedding artifact: {error}"),
         }
     }
 }
 
 impl std::error::Error for HybridError {}
 
-/// The production route: the shipped student's ranking with the frozen router's confidence.
+/// The production route (`glev-hybrid` v3): the shipped student's distribution with the shipped
+/// static embedding as a tie-breaker, and the frozen router's confidence.
 pub fn frozen_hybrid() -> Result<Hybrid<'static>, HybridError> {
+    let student = frozen_student().map_err(HybridError::Student)?;
+    let router = glev_general_router::frozen_router().map_err(HybridError::Router)?;
+    let embedding = glev_embed::frozen_embedding().map_err(HybridError::Embedding)?;
+    Ok(Hybrid::with_embedding(student, router, embedding))
+}
+
+/// The previous production route (`glev-hybrid` v2): the shipped student's ranking alone with
+/// the frozen router's confidence. Kept for comparison.
+pub fn frozen_hybrid_v2() -> Result<Hybrid<'static>, HybridError> {
     let student = frozen_student().map_err(HybridError::Student)?;
     let router = glev_general_router::frozen_router().map_err(HybridError::Router)?;
     Ok(Hybrid::new(student, router))

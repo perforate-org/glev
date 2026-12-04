@@ -5,17 +5,26 @@
 //! sorted, to the cards in the student's order: the top probability (what the per-graph abstain
 //! threshold and its calibration read) is exactly the frozen router's, and the chosen card is the
 //! student's. Existing thresholds therefore keep their meaning.
+//!
+//! With a static embedding ([`Hybrid::with_embedding`]), the cards are ordered by
+//! `ln p_student + w · cos(question, card)` instead of `p_student` alone, `w` being the
+//! embedding artifact's weight; the confidence is unchanged.
 
 use glev_decide::{DecideError, Decider, ModelVersion, Request, Response};
 use glev_general_router::{
     Router, RoutingContext, RoutingState, answer_routing, context_features, softmax,
 };
 
-use crate::model::{Student, dot};
+use glev_embed::StaticEmbedding;
+
+use crate::model::{Student, card_text, dot};
 
 /// How far below the previous rank a tied confidence value is moved (far inside the 1e-6 total
 /// tolerance of a distribution, so the values still sum to one).
 const TIE_STEP: f64 = 1e-12;
+
+/// Floor of the student probability under the logarithm (as the offline probe computed it).
+const PROBABILITY_FLOOR: f64 = 1e-12;
 
 /// The model name hybrid answers carry.
 pub const HYBRID_MODEL: &str = "glev-hybrid";
@@ -25,6 +34,7 @@ pub const HYBRID_MODEL: &str = "glev-hybrid";
 pub struct Hybrid<'a> {
     student: &'a Student,
     router: &'a Router,
+    embedding: Option<&'a StaticEmbedding>,
 }
 
 /// Orders `(id, probability)` by descending probability, ties by id.
@@ -39,22 +49,66 @@ fn ranked(mut values: Vec<(String, f64)>) -> Vec<(String, f64)> {
 }
 
 impl<'a> Hybrid<'a> {
+    /// The student's ranking alone (`glev-hybrid` v2 with the shipped student).
     pub fn new(student: &'a Student, router: &'a Router) -> Self {
-        Self { student, router }
+        Self {
+            student,
+            router,
+            embedding: None,
+        }
     }
 
-    /// The version answers carry: the student's version, offset so it never equals a frozen
-    /// router version (1).
+    /// The student's distribution with the embedding's cosine as a tie-breaker.
+    pub fn with_embedding(
+        student: &'a Student,
+        router: &'a Router,
+        embedding: &'a StaticEmbedding,
+    ) -> Self {
+        Self {
+            student,
+            router,
+            embedding: Some(embedding),
+        }
+    }
+
+    /// The version answers carry: the student's version plus one (so it never equals a frozen
+    /// router version, 1), plus the embedding's version when there is one (`glev-hybrid` v3 for
+    /// student v1 with embedding v1).
     pub fn version(&self) -> u32 {
-        self.student.model_version().saturating_add(1)
+        self.student
+            .model_version()
+            .saturating_add(1)
+            .saturating_add(self.embedding.map_or(0, StaticEmbedding::model_version))
     }
 
-    /// The frozen router's probabilities, largest first, assigned to the cards in the student's
+    /// The score each card is ranked by: the student's probability, or with an embedding
+    /// `ln p + w · cos` (the softmax of it ranks the same way).
+    fn ranking_scores(
+        &self,
+        question: &str,
+        context: &RoutingContext,
+        student: Vec<f64>,
+    ) -> Vec<f64> {
+        let Some(embedding) = self.embedding else {
+            return student;
+        };
+        let weight = f64::from(embedding.weight());
+        let texts = context.operations.iter().map(card_text).collect::<Vec<_>>();
+        let cosines = embedding.cosines(question, texts.iter().map(String::as_str));
+        student
+            .into_iter()
+            .zip(cosines)
+            .map(|(probability, cosine)| probability.max(PROBABILITY_FLOOR).ln() + weight * cosine)
+            .collect()
+    }
+
+    /// The frozen router's probabilities, largest first, assigned to the cards in the ranking's
     /// order. Returned in card order. The card features are computed once for both models.
     pub fn probabilities(&self, question: &str, context: &RoutingContext) -> Vec<(String, f64)> {
         let (ids, vectors) = context_features(question, context);
         let student = softmax(&self.student.logits(question, context, &vectors));
-        let order = ranked(ids.iter().cloned().zip(student).collect());
+        let scores = self.ranking_scores(question, context, student);
+        let order = ranked(ids.iter().cloned().zip(scores).collect());
         let frozen = vectors
             .iter()
             .map(|features| dot(self.router.weights(), features))
