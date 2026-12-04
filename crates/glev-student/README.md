@@ -19,3 +19,16 @@ The artifact is one binary file with a SHA-256 trailer (`artifact.rs`); `Student
 `glev_decide::Decider` for the same routing request as the frozen router.
 
 See `experiments/teacher/README.md` for the corpus, teacher labels and commands.
+
+## Shipped artifact and the hybrid route
+
+`artifacts/student-v1.bin` (dim 16, 8,192 buckets, expected operations only, seed 7; provenance in
+`artifacts/student-v1.json`) is loaded by `frozen_student()`.
+
+On its own the student is confident on some out-of-scope questions the rule misses ("What's the
+population of Paris?" against a cities graph), where the frozen router stays near uniform, so a
+graph's existing abstain threshold would let them through. `frozen_hybrid()` is the production
+route: the frozen router's probabilities, sorted, given to the cards in the student's order. The
+top probability, which the per-graph threshold and its calibration read, is bit-for-bit the frozen
+router's, so thresholds keep their meaning; the chosen card is the student's. Both models share
+one feature extraction. `glev-eval --hybrid` scores it (`crates/glev-eval/baselines/hybrid-v2.*`).

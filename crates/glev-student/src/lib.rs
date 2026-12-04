@@ -8,6 +8,7 @@
 
 pub mod artifact;
 pub mod grams;
+pub mod hybrid;
 pub mod model;
 pub mod train;
 
@@ -15,6 +16,7 @@ use glev_decide::{DecideError, Decider, ModelVersion, Request, Response};
 use glev_general_router::{RoutingState, answer_routing};
 
 pub use artifact::ArtifactError;
+pub use hybrid::{HYBRID_MODEL, Hybrid};
 pub use model::{STUDENT_MODEL, Shape, Student};
 pub use train::{Config, Example, train};
 
@@ -30,4 +32,41 @@ impl Decider for Student {
             self.probabilities(question, context)
         })
     }
+}
+
+/// The student checked into this crate (`artifacts/student-v1.json` records how it was trained).
+/// The checksum and shape checks run on first use.
+pub fn frozen_student() -> Result<&'static Student, ArtifactError> {
+    static STUDENT: std::sync::OnceLock<Result<Student, ArtifactError>> =
+        std::sync::OnceLock::new();
+    STUDENT
+        .get_or_init(|| Student::from_bytes(include_bytes!("../artifacts/student-v1.bin")))
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Why the shipped hybrid could not be loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HybridError {
+    Student(ArtifactError),
+    Router(glev_general_router::artifact::ArtifactError),
+}
+
+impl std::fmt::Display for HybridError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Student(error) => write!(formatter, "invalid student artifact: {error}"),
+            Self::Router(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for HybridError {}
+
+/// The production route: the shipped student's ranking with the frozen router's confidence.
+pub fn frozen_hybrid() -> Result<Hybrid<'static>, HybridError> {
+    let student = frozen_student().map_err(HybridError::Student)?;
+    let router = glev_general_router::frozen_router().map_err(HybridError::Router)?;
+    Ok(Hybrid::new(student, router))
 }
