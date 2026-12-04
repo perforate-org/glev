@@ -5,12 +5,13 @@
 //! `--calibrate` tunes the abstain thresholds for the scored model on the dev splits instead of
 //! using the frozen router's (`expected.json`); `--threshold <p>` uses one threshold everywhere
 //! (an uncalibrated graph's default). `--hybrid` scores the shipped hybrid (student ranking,
-//! frozen router confidence).
+//! frozen router confidence). `--rows` prints one JSON line per scored question instead (the
+//! model's ranked distribution and rule abstention, for threshold-free offline analysis).
 
 use std::path::Path;
 
 use glev_decide::Decider;
-use glev_eval::{Case, Report, Thresholds, evaluate, load_cases};
+use glev_eval::{Case, Report, Thresholds, evaluate, load_cases, rows};
 use glev_general_router::RoutingState;
 use glev_general_router::frozen_router;
 use glev_student::{Student, frozen_hybrid};
@@ -41,6 +42,24 @@ fn main() -> Result<(), String> {
         None => frozen,
     };
     let hybrid = arguments.iter().any(|argument| argument == "--hybrid");
+    if arguments.iter().any(|argument| argument == "--rows") {
+        let scored = match student {
+            None if hybrid => rows(&frozen_hybrid().map_err(|error| error.to_string())?, &cases)?,
+            Some(path) => {
+                let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+                let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;
+                rows(&student, &cases)?
+            }
+            None => rows(frozen_router().map_err(|error| error.to_string())?, &cases)?,
+        };
+        for row in scored {
+            println!(
+                "{}",
+                serde_json::to_string(&row).map_err(|error| error.to_string())?
+            );
+        }
+        return Ok(());
+    }
     let report = match student {
         None if hybrid => score(
             &frozen_hybrid().map_err(|error| error.to_string())?,

@@ -89,6 +89,57 @@ EN = {
         "Which {items} about {topic} is {team} allowed to read?",
     ),
 }
+# Style v2 (`--style v2`), from auditing the 27B teacher's disagreements with the expected
+# operation (experiments/student_eval/README.md): v1 tied the template to the language (English
+# rows only ever used templates 0 and 2, Japanese rows 1 and 3), left English plural nouns inside
+# Japanese questions ("…っぽいpapers"), and had templates a reader resolves to another operation
+# ("{team} wants {items} covering {topic}" reads as plain search; "close to {item}" reads as graph
+# proximity in a pathway graph). The fixture's real Japanese questions use the same wordings
+# ("Beacon に近いプロジェクト"), so v2 keeps every v1 template and adds ones that state the cue each
+# operation needs (similarity, read access); it cycles every template in both languages and uses
+# Japanese nouns in Japanese questions.
+JA_NOUNS = {
+    "papers": "論文", "authors": "著者", "films": "映画", "people": "人物", "products": "商品",
+    "brands": "ブランド", "genes": "遺伝子", "proteins": "タンパク質", "posts": "投稿", "users": "ユーザー",
+}
+JA_V2 = dict(JA)
+JA_V2["similar"] = (
+    "{item}に似た{items}",
+    "{item}と雰囲気が近い{items}",
+    "{item}に近いもの",
+    "{item}っぽい{items}",
+    "{item}と似ている{items}を探して",
+    "{item}に類似した{items}はある？",
+    "{item}が好きな人におすすめの{items}",
+)
+JA_V2["access"] = (
+    "{team}が読める{topic}の{items}",
+    "{topic}について{team}がアクセスできる{items}",
+    "{team}のメンバーが閲覧できる{topic}の{items}",
+    "{topic}を{team}が読めるか",
+    "{team}に閲覧権限がある{topic}の{items}",
+    "{topic}の{items}のうち{team}が読めるもの",
+    "{team}が見られる{topic}関連の{items}",
+)
+EN_V2 = dict(EN)
+EN_V2["similar"] = (
+    "What {items} are close to {item}?",
+    "Recommend {items} like {item}.",
+    "Which {items} have a similar feel to {item}?",
+    "{items} in the same vein as {item}.",
+    "Show me {items} that resemble {item}.",
+    "If I liked {item}, which {items} would I like?",
+    "What {items} are similar to {item}?",
+)
+EN_V2["access"] = (
+    "Which {items} about {topic} can {team} access?",
+    "Find {items} on {topic} available to {team}.",
+    "{team} wants {items} covering {topic}.",
+    "Which {items} about {topic} is {team} allowed to read?",
+    "{items} on {topic} that {team} has read access to.",
+    "Show {topic} {items} readable by {team}.",
+    "{team} wants {items} covering {topic} that its members can read.",
+)
 OOS_JA = ("東京の明日の天気は？", "おすすめのレシピを教えて。", "サッカーの試合結果は？")
 OOS_EN = ("What is the weather tomorrow?", "Tell me a joke.", "Who won the match?")
 OP_ORDER = (
@@ -96,7 +147,7 @@ OP_ORDER = (
 )
 
 
-def _question(domain, kind: str, index: int, rng: random.Random) -> tuple[str, dict]:
+def _question(domain, kind: str, index: int, rng: random.Random, style: str = "v1") -> tuple[str, dict]:
     item = rng.choice(domain.item_names)
     topic = rng.choice(domain.topics)
     category = rng.choice(domain.categories)
@@ -120,11 +171,17 @@ def _question(domain, kind: str, index: int, rng: random.Random) -> tuple[str, d
         "edge": domain.path_edge.lower(), "hops": hops, "team": team,
         "stage": f"{hops} hops" if index % 2 == 0 else "two hops",
     }
-    pattern = (JA if index % 2 else EN)[kind][index % 4]
-    return pattern.format(**formatter), slots
+    if style == "v1":
+        pattern = (JA if index % 2 else EN)[kind][index % 4]
+        return pattern.format(**formatter), slots
+    templates = (JA_V2 if index % 2 else EN_V2)[kind]
+    if index % 2:
+        formatter["items"] = JA_NOUNS.get(domain.item_plural, domain.item_plural)
+        formatter["connectors"] = JA_NOUNS.get(domain.connector_plural, domain.connector_plural)
+    return templates[(index // 2) % len(templates)].format(**formatter), slots
 
 
-def generate(seed: int = 7, per_kind: int = 4) -> list[dict]:
+def generate(seed: int = 7, per_kind: int = 4, style: str = "v1") -> list[dict]:
     rows = []
     for domain in DOMAINS:
         if domain.name not in TRAIN_DOMAINS:
@@ -134,7 +191,7 @@ def generate(seed: int = 7, per_kind: int = 4) -> list[dict]:
         cards = context["operations"]
         for kind_index, kind in enumerate(OP_ORDER):
             for index in range(per_kind):
-                question, slots = _question(domain, kind, index, rng)
+                question, slots = _question(domain, kind, index, rng, style)
                 rows.append({
                     "domain": domain.name,
                     "split": "train",
@@ -165,8 +222,10 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--per-kind", type=int, default=4)
     parser.add_argument("--out", type=Path, default=Path(__file__).parent / "data/real_style_train.jsonl")
+    parser.add_argument("--style", choices=("v1", "v2"), default="v1",
+                        help="v1 reproduces data/real_style_train.jsonl; v2 is the audited template set")
     args = parser.parse_args()
-    rows = generate(args.seed, args.per_kind)
+    rows = generate(args.seed, args.per_kind, args.style)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         "\n".join(json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows) + "\n",
