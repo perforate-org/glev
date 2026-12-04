@@ -134,20 +134,16 @@ impl Student {
             });
         }
         let base = bytes[header..header + features as usize * 8]
-            .chunks_exact(8)
-            .map(|chunk| {
-                let mut word = [0u8; 8];
-                word.copy_from_slice(chunk);
-                f64::from_le_bytes(word)
-            })
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| f64::from_le_bytes(*word))
             .collect::<Vec<_>>();
         let floats = bytes[header + features as usize * 8..body]
-            .chunks_exact(4)
-            .map(|chunk| {
-                let mut word = [0u8; 4];
-                word.copy_from_slice(chunk);
-                f32::from_le_bytes(word)
-            })
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| f32::from_le_bytes(*word))
             .collect::<Vec<_>>();
         if base.iter().any(|value| !value.is_finite())
             || floats.iter().any(|value| !value.is_finite())
