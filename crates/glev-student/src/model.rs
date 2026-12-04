@@ -81,12 +81,24 @@ impl Student {
     /// The probability of each operation card of `context` answering `question`, in card order.
     pub fn probabilities(&self, question: &str, context: &RoutingContext) -> Vec<(String, f64)> {
         let (ids, vectors) = context_features(question, context);
+        let logits = self.logits(question, context, &vectors);
+        ids.into_iter().zip(softmax(&logits)).collect()
+    }
+
+    /// The student's logit for each card, given the cards' feature vectors (computed once and
+    /// shared with the frozen router by [`crate::Hybrid`]).
+    pub(crate) fn logits(
+        &self,
+        question: &str,
+        context: &RoutingContext,
+        vectors: &[Vec<f64>],
+    ) -> Vec<f64> {
         let dim = self.shape.dim as usize;
         let query = pool(&self.query, dim, &grams(question, self.shape.buckets));
-        let logits = context
+        context
             .operations
             .iter()
-            .zip(&vectors)
+            .zip(vectors)
             .map(|(card, features)| {
                 let card_vector = pool(
                     &self.card,
@@ -95,7 +107,6 @@ impl Student {
                 );
                 dot(&self.base, features) + dot(&query, &card_vector)
             })
-            .collect::<Vec<_>>();
-        ids.into_iter().zip(softmax(&logits)).collect()
+            .collect()
     }
 }

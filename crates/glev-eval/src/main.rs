@@ -3,7 +3,9 @@
 //! `glev-eval` prints a Markdown table; `glev-eval --json` prints the report as JSON (the format
 //! of `baselines/`). `--student <path>` scores a `glev-student` artifact instead, and
 //! `--calibrate` tunes the abstain thresholds for the scored model on the dev splits instead of
-//! using the frozen router's (`expected.json`).
+//! using the frozen router's (`expected.json`); `--threshold <p>` uses one threshold everywhere
+//! (an uncalibrated graph's default). `--hybrid` scores the shipped hybrid (student ranking,
+//! frozen router confidence).
 
 use std::path::Path;
 
@@ -11,7 +13,7 @@ use glev_decide::Decider;
 use glev_eval::{Case, Report, Thresholds, evaluate, load_cases};
 use glev_general_router::RoutingState;
 use glev_general_router::frozen_router;
-use glev_student::Student;
+use glev_student::{Student, frozen_hybrid};
 
 fn main() -> Result<(), String> {
     let fixtures =
@@ -25,7 +27,27 @@ fn main() -> Result<(), String> {
         .map(|index| arguments.get(index + 1).ok_or("--student needs a path"))
         .transpose()?;
     let calibrate = arguments.iter().any(|argument| argument == "--calibrate");
+    let frozen = match arguments
+        .iter()
+        .position(|argument| argument == "--threshold")
+    {
+        Some(index) => Thresholds::uniform(
+            arguments
+                .get(index + 1)
+                .ok_or("--threshold needs a value")?
+                .parse::<f64>()
+                .map_err(|error| error.to_string())?,
+        ),
+        None => frozen,
+    };
+    let hybrid = arguments.iter().any(|argument| argument == "--hybrid");
     let report = match student {
+        None if hybrid => score(
+            &frozen_hybrid().map_err(|error| error.to_string())?,
+            &cases,
+            frozen,
+            calibrate,
+        )?,
         Some(path) => {
             let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
             let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;

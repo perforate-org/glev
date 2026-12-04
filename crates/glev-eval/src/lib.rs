@@ -152,6 +152,16 @@ impl Thresholds {
         Ok(Self(thresholds))
     }
 
+    /// One threshold for every suite: what a graph gets before it is calibrated.
+    pub fn uniform(threshold: f64) -> Self {
+        Self(
+            ["synthetic", "gate", "movie", "knowledge", "wild"]
+                .into_iter()
+                .map(|suite| (suite.to_owned(), threshold))
+                .collect(),
+        )
+    }
+
     /// The threshold of each suite, by suite name.
     pub fn by_suite(&self) -> &BTreeMap<String, f64> {
         &self.0

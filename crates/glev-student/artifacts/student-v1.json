@@ -1,0 +1,25 @@
+{
+  "artifact": "student-v1.bin",
+  "sha256": "4c7a017c617c35bd2df8f86c573b9f9fd1fc3b52b90348a9be7d0cdc5145afd9",
+  "model": "glev-student",
+  "model_version": 1,
+  "corpus": {
+    "command": "python3 -I experiments/teacher/build_corpus.py --out target/teacher/train-input.jsonl",
+    "rows": 2803,
+    "sha256": "81796c4b1fb3289ca94ed809070a97006dfef3902b0b4858a46af42f965610da"
+  },
+  "training": {
+    "command": "glev-student-train --corpus target/teacher/train-input.jsonl --out student-v1.bin",
+    "alpha": 1.0,
+    "teacher": null,
+    "dim": 16,
+    "buckets": 8192,
+    "epochs": 12,
+    "learning_rate": 0.05,
+    "base_learning_rate": 0.01,
+    "l2": 1e-6,
+    "init_scale": 0.05,
+    "seed": 7
+  },
+  "selection": "alpha, shape and seed chosen on the fixture's dev splits only (teacher sweep on 3 seeds; seed 7 had the best dev mean)"
+}
