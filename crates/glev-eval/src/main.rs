@@ -1,25 +1,67 @@
 //! Prints the routing evaluation of the frozen general router.
 //!
 //! `glev-eval` prints a Markdown table; `glev-eval --json` prints the report as JSON (the format
-//! of `baselines/`).
+//! of `baselines/`). `--student <path>` scores a `glev-student` artifact instead, and
+//! `--calibrate` tunes the abstain thresholds for the scored model on the dev splits instead of
+//! using the frozen router's (`expected.json`).
 
 use std::path::Path;
 
-use glev_eval::{Thresholds, evaluate, load_cases};
+use glev_decide::Decider;
+use glev_eval::{Case, Report, Thresholds, evaluate, load_cases};
+use glev_general_router::RoutingState;
 use glev_general_router::frozen_router;
+use glev_student::Student;
 
 fn main() -> Result<(), String> {
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../glev-general-router/tests/fixtures");
     let cases = load_cases(&fixtures.join("cases.jsonl"))?;
-    let thresholds = Thresholds::from_expected(&fixtures.join("expected.json"))?;
-    let router = frozen_router().map_err(|error| error.to_string())?;
-    let report = evaluate(router, &cases, &thresholds)?;
-    if std::env::args().any(|argument| argument == "--json") {
+    let frozen = Thresholds::from_expected(&fixtures.join("expected.json"))?;
+    let arguments = std::env::args().collect::<Vec<_>>();
+    let student = arguments
+        .iter()
+        .position(|argument| argument == "--student")
+        .map(|index| arguments.get(index + 1).ok_or("--student needs a path"))
+        .transpose()?;
+    let calibrate = arguments.iter().any(|argument| argument == "--calibrate");
+    let report = match student {
+        Some(path) => {
+            let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+            let student = Student::from_bytes(&bytes).map_err(|error| error.to_string())?;
+            score(&student, &cases, frozen, calibrate)?
+        }
+        None => score(
+            frozen_router().map_err(|error| error.to_string())?,
+            &cases,
+            frozen,
+            calibrate,
+        )?,
+    };
+    if arguments.iter().any(|argument| argument == "--json") {
         let json = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
         println!("{json}");
     } else {
         print!("{}", report.to_markdown());
     }
     Ok(())
+}
+
+fn score<D>(
+    decider: &D,
+    cases: &[Case],
+    frozen: Thresholds,
+    calibrate: bool,
+) -> Result<Report, String>
+where
+    D: Decider<State = RoutingState>,
+{
+    let thresholds = if calibrate {
+        let tuned = Thresholds::calibrate(decider, cases)?;
+        eprintln!("calibrated thresholds: {:?}", tuned.by_suite());
+        tuned
+    } else {
+        frozen
+    };
+    evaluate(decider, cases, &thresholds)
 }

@@ -732,6 +732,7 @@ version = "0.1.0"
 dependencies = [
  "glev-decide",
  "glev-general-router",
+ "glev-student",
  "serde",
  "serde_json",
 ]
@@ -782,6 +783,17 @@ dependencies = [
  "candid",
  "glev-kernels-pack",
  "ic-cdk",
+]
+
+[[package]]
+name = "glev-student"
+version = "0.1.0"
+dependencies = [
+ "glev-decide",
+ "glev-general-router",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

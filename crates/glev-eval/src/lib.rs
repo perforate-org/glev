@@ -89,6 +89,91 @@ impl Thresholds {
     }
 }
 
+/// The split each suite's threshold is tuned on (`wild` reuses `knowledge`, `holdout` reuses
+/// `gate`), as in `experiments/general_routing/export_artifact.py`.
+const CALIBRATION_SPLITS: &[(&str, &str)] = &[
+    ("synthetic", "dev"),
+    ("gate", "real_dev"),
+    ("movie", "dev"),
+    ("knowledge", "dev"),
+];
+
+impl Thresholds {
+    /// Tunes each suite's threshold for `decider` on that suite's dev split with the frozen
+    /// router's recipe: the highest top probability among the candidates that maximises
+    /// `(in-domain coverage + out-of-scope abstention) / 2`, where a question is covered when its
+    /// top probability exceeds the threshold. The rule is not consulted, only the model.
+    pub fn calibrate<D>(decider: &D, cases: &[Case]) -> Result<Self, String>
+    where
+        D: Decider<State = RoutingState>,
+    {
+        let mut thresholds = BTreeMap::new();
+        for (suite, split) in CALIBRATION_SPLITS {
+            let mut in_domain = Vec::new();
+            let mut oos = Vec::new();
+            for case in cases
+                .iter()
+                .filter(|case| case.suite == *suite && case.split == *split)
+            {
+                let top = top_probability(decider, case)?;
+                if case.in_domain_target().is_some() {
+                    in_domain.push(top);
+                } else {
+                    oos.push(top);
+                }
+            }
+            let mut candidates = in_domain.iter().chain(&oos).copied().collect::<Vec<_>>();
+            candidates.sort_by(f64::total_cmp);
+            candidates.dedup();
+            let rate = |count: usize, total: usize| count as f64 / total.max(1) as f64;
+            let mut best: Option<(f64, f64)> = None;
+            for threshold in candidates {
+                let covered = rate(
+                    in_domain.iter().filter(|top| **top > threshold).count(),
+                    in_domain.len(),
+                );
+                let abstained = rate(
+                    oos.iter().filter(|top| **top <= threshold).count(),
+                    oos.len(),
+                );
+                let balanced = (covered + abstained) / 2.0;
+                if best.is_none_or(|(_, score)| balanced > score) {
+                    best = Some((threshold, balanced));
+                }
+            }
+            thresholds.insert(
+                (*suite).to_owned(),
+                best.map_or(0.0, |(threshold, _)| threshold),
+            );
+        }
+        if let Some(knowledge) = thresholds.get("knowledge").copied() {
+            thresholds.insert("wild".to_owned(), knowledge);
+        }
+        Ok(Self(thresholds))
+    }
+
+    /// The threshold of each suite, by suite name.
+    pub fn by_suite(&self) -> &BTreeMap<String, f64> {
+        &self.0
+    }
+}
+
+fn top_probability<D>(decider: &D, case: &Case) -> Result<f64, String>
+where
+    D: Decider<State = RoutingState>,
+{
+    let request = route_request(case.question.clone(), case.context.clone())
+        .map_err(|error| format!("{}: {error}", case.question))?;
+    let response = decider
+        .decide(&request)
+        .map_err(|error| format!("{}: {error}", case.question))?;
+    let id = QuestionId::new(ROUTE_QUESTION_ID).map_err(|error| error.to_string())?;
+    match response.get(&id).map(|judgement| judgement.answer()) {
+        Some(Answer::Choice(distribution)) => Ok(distribution.top().1.get()),
+        _ => Err(format!("{}: no routing choice", case.question)),
+    }
+}
+
 /// One evaluated question.
 struct Outcome {
     lang: String,
