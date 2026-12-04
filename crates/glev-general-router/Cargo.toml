@@ -16,6 +16,7 @@ path = "examples/parity.rs"
 sha2.workspace = true
 
 [dependencies]
+glev-decide = { path = "../glev-decide" }
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true

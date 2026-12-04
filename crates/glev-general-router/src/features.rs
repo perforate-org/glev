@@ -541,7 +541,10 @@ fn parameter_shape(card: &OperationCard) -> ParameterShape {
 }
 
 fn build_scores(question: &str, cards: &[OperationCard]) -> Vec<f64> {
-    let query = token_set(question);
+    // Sum the idf weights in a fixed token order: a hash-set order would change the last bits of
+    // the score from run to run, and a decision must be bit-identical for the same input.
+    let mut query = token_set(question).into_iter().collect::<Vec<_>>();
+    query.sort_unstable();
     let documents: Vec<Vec<String>> = cards
         .iter()
         .map(|card| tokens(&RoutingContext::operation_text(card)))
