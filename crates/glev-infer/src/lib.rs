@@ -10,14 +10,21 @@
 //! Run from this crate: `canbench bench_layer_l141`.
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
 
+pub mod assets;
+pub mod embedding;
+pub mod encoder;
 pub mod kernels;
 pub mod layer;
 pub mod model;
 pub mod pack;
+#[cfg(feature = "tokenizer")]
+pub mod text;
 pub mod tiled_gemv;
 
 #[cfg(feature = "canbench")]
 mod bench;
+#[cfg(feature = "canbench")]
+mod bench_embedding;
 
 #[cfg(test)]
 mod tests {

@@ -181,6 +181,30 @@ pub fn gelu(value: f32) -> f32 {
     0.5 * value * (1.0 + (c * (value + 0.044715 * value * value * value)).tanh())
 }
 
+/// Exact GELU, `x * Phi(x)` with the error function (PyTorch's default `nn.GELU()`).
+pub fn gelu_erf(value: f32) -> f32 {
+    0.5 * value * (1.0 + erf(value * std::f32::consts::FRAC_1_SQRT_2))
+}
+
+/// Error function in f64 arithmetic (Numerical Recipes `erfc` Chebyshev fit, |relative error|
+/// below 1.2e-7 everywhere), rounded to f32.
+pub fn erf(value: f32) -> f32 {
+    let x = f64::from(value);
+    let z = x.abs();
+    let t = 1.0 / (1.0 + 0.5 * z);
+    let poly = -z * z - 1.265_512_23
+        + t * (1.000_023_68
+            + t * (0.374_091_96
+                + t * (0.096_784_18
+                    + t * (-0.186_288_06
+                        + t * (0.278_868_07
+                            + t * (-1.135_203_98
+                                + t * (1.488_515_87 + t * (-0.822_152_23 + t * 0.170_872_77))))))));
+    let erfc = t * poly.exp();
+    let result = if x >= 0.0 { 1.0 - erfc } else { erfc - 1.0 };
+    result as f32
+}
+
 /// In-place softmax over a score row.
 pub fn softmax(row: &mut [f32]) {
     let max = row

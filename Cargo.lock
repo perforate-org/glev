@@ -779,12 +779,15 @@ version = "0.1.0"
 dependencies = [
  "canbench-rs",
  "candid",
+ "getrandom 0.3.4",
  "glev-kernels-c",
  "glev-kernels-pack",
  "glev-kernels-simd",
  "ic-cdk",
  "serde",
  "serde_json",
+ "sha2",
+ "tokenizers",
 ]
 
 [[package]]

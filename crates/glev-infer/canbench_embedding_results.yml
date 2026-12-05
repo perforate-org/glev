@@ -1,0 +1,76 @@
+benches:
+  bench_embed_forward_l16:
+    total:
+      calls: 1
+      instructions: 175837555
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_embed_forward_l32:
+    total:
+      calls: 1
+      instructions: 364353278
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_embed_load:
+    total:
+      calls: 1
+      instructions: 10734244181
+      heap_increase: 5756
+      stable_memory_increase: 0
+    scopes:
+      build_model:
+        calls: 1
+        instructions: 361128434
+        heap_increase: 0
+        stable_memory_increase: 0
+      parse_pack:
+        calls: 1
+        instructions: 107149867
+        heap_increase: 1636
+        stable_memory_increase: 0
+      parse_tokenizer:
+        calls: 1
+        instructions: 9794713735
+        heap_increase: 2486
+        stable_memory_increase: 0
+      read_pack:
+        calls: 1
+        instructions: 214161897
+        heap_increase: 1634
+        stable_memory_increase: 0
+      read_tokenizer:
+        calls: 1
+        instructions: 68727787
+        heap_increase: 0
+        stable_memory_increase: 0
+  bench_embed_text_en:
+    total:
+      calls: 1
+      instructions: 86632496
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_embed_text_ja:
+    total:
+      calls: 1
+      instructions: 120160369
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_embed_tokenize_en:
+    total:
+      calls: 1
+      instructions: 297998
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_embed_tokenize_ja:
+    total:
+      calls: 1
+      instructions: 181722
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+version: 0.7.0

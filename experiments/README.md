@@ -10,6 +10,8 @@ they gate Gleaph behaviour and run against the pinned Glev artifact set.
 | `routing_schema.py` | Canonical routing-option order (the pack's `route_options`). |
 | `slot_schema.py` | Canonical slot names and BIO tag names (the pack's `slot_tag_names`). |
 | `../tools/export_pack.py` | Exports a trained model directory to an INT8 `.pack`. |
+| `bekko-embedding-onchain.md` | bekko-embedding-v1-a8m in glev-infer: parity, retrieval quality of INT8, canbench cost (2026-12-05). |
+| `../tools/embedding_retrieval_eval.py` | nDCG@10 of the Rust embedding path against FP32 sentence-transformers on BEIR-layout datasets. |
 
 ## Data and artifacts
 
