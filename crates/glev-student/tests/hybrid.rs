@@ -1,9 +1,12 @@
 //! The shipped student and the hybrid route over the whole fixture.
 
+use glev_decide::AbstainReason;
 use glev_decide::Decider;
 use glev_embed::frozen_embedding;
+use glev_general_router::ROUTE_QUESTION_ID;
 use glev_general_router::{RoutingContext, frozen_router, route_request};
-use glev_student::{frozen_hybrid, frozen_hybrid_v2, frozen_student};
+use glev_student::hybrid::NONE_CARD_TEXT;
+use glev_student::{NONE_CARD_MARGIN, frozen_hybrid, frozen_hybrid_v2, frozen_student};
 use sha2::{Digest, Sha256};
 
 fn fixture() -> Vec<(String, RoutingContext)> {
@@ -88,8 +91,8 @@ fn v2_chooses_the_student_top_and_production_adds_the_weighted_cosine() {
         frozen_hybrid().expect("production"),
     );
     assert_eq!(v2.version(), 2);
-    assert_eq!(v3.version(), 4);
-    assert_eq!(embedding.weight(), 16.0);
+    assert_eq!(v3.version(), 5);
+    assert_eq!(embedding.weight(), 12.0);
     let mut changed = 0;
     for (question, context) in fixture() {
         let probabilities = student.probabilities(&question, &context);
@@ -111,11 +114,64 @@ fn v2_chooses_the_student_top_and_production_adds_the_weighted_cosine() {
         let scores = probabilities
             .iter()
             .zip(&cosines)
-            .map(|((id, p), cosine)| (id.clone(), p.max(1e-12).ln() + 16.0 * cosine))
+            .map(|((id, p), cosine)| (id.clone(), p.max(1e-12).ln() + 12.0 * cosine))
             .collect::<Vec<_>>();
         let chosen = top(&v3.probabilities(&question, &context)).0;
         assert_eq!(chosen, top(&scores).0, "{question}");
         changed += usize::from(chosen != top(&probabilities).0);
     }
     assert!(changed > 0, "the cosine never changed a choice");
+}
+
+#[test]
+fn the_none_card_abstains_exactly_when_it_beats_every_card_by_the_margin() {
+    let embedding = frozen_embedding().expect("embedding");
+    let hybrid = frozen_hybrid().expect("production");
+    let without = frozen_hybrid_v2().expect("v2");
+    let (mut abstained, mut answered) = (0, 0);
+    for (question, context) in fixture() {
+        let mut texts = context
+            .operations
+            .iter()
+            .map(RoutingContext::operation_text)
+            .collect::<Vec<_>>();
+        texts.push(NONE_CARD_TEXT.to_owned());
+        let mut cosines = embedding.cosines(&question, texts.iter().map(String::as_str));
+        let none = cosines.pop().expect("none card");
+        let expected = cosines
+            .iter()
+            .all(|cosine| none - cosine > NONE_CARD_MARGIN);
+        let (probabilities, abstains) = hybrid.route(&question, &context);
+        assert_eq!(abstains, expected, "{question}");
+        assert_eq!(probabilities, hybrid.probabilities(&question, &context));
+        assert!(!without.route(&question, &context).1, "{question}");
+        let request = route_request(question.clone(), context.clone()).expect("request");
+        let response = hybrid.decide(&request).expect("response");
+        let judgement = response
+            .get(&glev_decide::QuestionId::new(ROUTE_QUESTION_ID).expect("id"))
+            .expect("judgement");
+        if glev_general_router::rule_abstain(&question) {
+            assert_eq!(judgement.abstain(), Some(AbstainReason::OutOfScopeRule));
+        } else if expected {
+            assert_eq!(judgement.abstain(), Some(AbstainReason::OutOfScopeModel));
+        } else {
+            assert_eq!(judgement.abstain(), None);
+        }
+        if expected {
+            abstained += 1;
+        } else {
+            answered += 1;
+        }
+    }
+    assert!(abstained > 0 && answered > 0, "{abstained} / {answered}");
+}
+
+/// `tune_table.py` trains against the same none-card text the hybrid compares with.
+#[test]
+fn the_none_card_text_matches_the_training_script() {
+    let script = include_str!("../../../experiments/static_embed/tune_table.py");
+    assert!(
+        script.contains(&format!("NONE_CARD_TEXT = \"{NONE_CARD_TEXT}\"")),
+        "experiments/static_embed/tune_table.py must define NONE_CARD_TEXT = {NONE_CARD_TEXT:?}"
+    );
 }

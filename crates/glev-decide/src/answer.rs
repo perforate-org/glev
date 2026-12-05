@@ -183,6 +183,9 @@ pub enum AbstainReason {
     /// A versioned hand-written rule found the request out of scope (for routing: a write,
     /// admin or arithmetic question).
     OutOfScopeRule,
+    /// The model itself found the request out of scope (for routing: the question is nearer the
+    /// "none of these" card than any operation card).
+    OutOfScopeModel,
 }
 
 /// One question's answer and whether the model abstains from it. The answer is kept even on

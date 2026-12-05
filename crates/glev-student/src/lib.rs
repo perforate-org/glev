@@ -66,14 +66,19 @@ impl std::fmt::Display for HybridError {
 
 impl std::error::Error for HybridError {}
 
-/// The production route (`glev-hybrid` v4): the shipped student's distribution with the shipped
-/// static embedding (fine-tuned table, model version 2) as a tie-breaker, and the frozen router's
-/// confidence.
+/// The margin of the "none of these" card in [`frozen_hybrid`], chosen on the dev splits for the
+/// shipped embedding (`experiments/static_embed/README.md`).
+pub const NONE_CARD_MARGIN: f64 = 0.1;
+
+/// The production route (`glev-hybrid` v5): the shipped student's distribution with the shipped
+/// static embedding (fine-tuned table, model version 3) as a tie-breaker, the frozen router's
+/// confidence, and abstention when the question is nearer the "none of these" card than every
+/// operation card by more than [`NONE_CARD_MARGIN`].
 pub fn frozen_hybrid() -> Result<Hybrid<'static>, HybridError> {
     let student = frozen_student().map_err(HybridError::Student)?;
     let router = glev_general_router::frozen_router().map_err(HybridError::Router)?;
     let embedding = glev_embed::frozen_embedding().map_err(HybridError::Embedding)?;
-    Ok(Hybrid::with_embedding(student, router, embedding))
+    Ok(Hybrid::with_embedding(student, router, embedding).with_none_card(NONE_CARD_MARGIN))
 }
 
 /// The previous production route (`glev-hybrid` v2): the shipped student's ranking alone with

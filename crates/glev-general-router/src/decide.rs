@@ -116,6 +116,23 @@ pub fn answer_routing<F>(
 where
     F: Fn(&str, &RoutingContext) -> Vec<(String, f64)>,
 {
+    answer_routing_with(model, request, |question, context| {
+        (probabilities(question, context), false)
+    })
+}
+
+/// [`answer_routing`] for a model with its own out-of-scope signal: `route` returns the
+/// distribution and whether the model abstains. The rule takes precedence
+/// ([`AbstainReason::OutOfScopeRule`]); otherwise a model abstention is
+/// [`AbstainReason::OutOfScopeModel`].
+pub fn answer_routing_with<F>(
+    model: ModelVersion,
+    request: &Request<RoutingState>,
+    route: F,
+) -> Result<Response, DecideError>
+where
+    F: Fn(&str, &RoutingContext) -> (Vec<(String, f64)>, bool),
+{
     let state = request.state();
     let expected = route_question(state.context())
         .map_err(|error| DecideError::InvalidState(error.to_string()))?;
@@ -131,7 +148,8 @@ where
                     .to_owned(),
             });
         }
-        let entries = probabilities(state.question(), state.context())
+        let (distribution, model_abstains) = route(state.question(), state.context());
+        let entries = distribution
             .into_iter()
             .map(|(id, probability)| {
                 let key = OptionKey::new(id)
@@ -142,6 +160,8 @@ where
         let answer = Answer::Choice(Distribution::new(entries)?);
         let judgement = if rule_abstain(state.question()) {
             Judgement::abstaining(answer, AbstainReason::OutOfScopeRule)
+        } else if model_abstains {
+            Judgement::abstaining(answer, AbstainReason::OutOfScopeModel)
         } else {
             Judgement::new(answer)
         };

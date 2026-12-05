@@ -76,9 +76,9 @@ fn ids_match_hugging_face_tokenizers() {
 #[test]
 fn the_shipped_embedding_matches_its_provenance() {
     let manifest: Value =
-        serde_json::from_str(include_str!("../artifacts/mrl128-v2.json")).expect("manifest");
+        serde_json::from_str(include_str!("../artifacts/mrl128-v3.json")).expect("manifest");
     let digest = hex(&Sha256::digest(include_bytes!(
-        "../artifacts/mrl128-v2.bin"
+        "../artifacts/mrl128-v3.bin"
     )));
     assert_eq!(
         manifest["artifact"]["sha256"].as_str(),

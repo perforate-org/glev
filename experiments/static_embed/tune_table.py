@@ -1,26 +1,28 @@
-"""Fine-tune the static embedding table for routing (`glev-embed` model version 2).
+"""Fine-tune the static embedding table for routing (`glev-embed` model version 3).
 
 The pretrained table (`mrl128-v1`) ranks cards by cosine but does not know which wordings select
 which operation. This script trains its rows so that, for each training question, the cosine with
 the expected card beats the cosine with the other cards of the same context (softmax over the
 context's cards, temperature `--tau`). Only rows that occur in the training texts move; pretrained
 neighbours of a moved word stay where they were, which is what lets a wording learned on the
-training domains carry to unseen domains and card texts.
+training domains carry to unseen domains and card texts. With `--none-card`, every question is
+also scored against `NONE_CARD_TEXT`, and the out-of-scope templates must land nearest it.
 
 Training questions: the student's corpus (`experiments/teacher/build_corpus.py`) plus
-`style_templates.json` filled over the five training domains of `generate.py`. The templates were
-written for this purpose by an LLM that was shown only the six operation definitions, never the
-fixture or the blind suite. Ten templates whose wording coincides with known blind-suite failures
-("lookalikes", "along the lines of", "in the vein of", "reminiscent of", "same vibe", "fans of",
-"好きな人", "好きなら", "合う") were removed before any measurement, so blind numbers stay honest.
-Even-numbered templates train; odd-numbered ones are filled into `--heldout-out` (a style-held-out
-set for choosing `w`).
+`style_templates.json` (and with `--none-card` `oos_templates.json`) filled over the five training
+domains of `generate.py`. The templates were written for this purpose by LLM writers shown only
+the six operation definitions, never the fixture, the blind suite or the probe. From the first
+writer, who was given example synonyms, the ten templates whose wording coincides with known
+blind-suite failures ("lookalikes", "along the lines of", "in the vein of", "reminiscent of",
+"same vibe", "fans of", "好きな人", "好きなら", "合う") were removed before any measurement; the
+later writers were given no examples. Even-numbered templates train; odd-numbered ones are filled
+into `--heldout-out` (a style-held-out set).
 
     cargo build --release -p glev-embed --example table_rows
     python3 experiments/teacher/build_corpus.py --out target/teacher/train-input.jsonl
-    python3 experiments/static_embed/tune_table.py --corpus target/teacher/train-input.jsonl \
-        --base crates/glev-embed/artifacts/mrl128-v1.bin --weight 16 --model-version 2 \
-        --out crates/glev-embed/artifacts/mrl128-v2.bin --heldout-out target/embed/style-heldout.jsonl
+    python3 experiments/static_embed/tune_table.py --corpus target/teacher/train-input.jsonl \\
+        --base target/embed/mrl128-v1.bin --weight 12 --model-version 3 --none-card \\
+        --out crates/glev-embed/artifacts/mrl128-v3.bin
 
 Needs `torch` (CPU is enough: about ten seconds). One thread, fixed seed.
 """
@@ -45,6 +47,10 @@ from generate import DOMAINS, TRAIN_DOMAINS, _context  # noqa: E402
 
 TABLE_ROWS = ROOT / "target" / "release" / "examples" / "table_rows"
 TEMPLATES = Path(__file__).with_name("style_templates.json")
+OOS_TEMPLATES = Path(__file__).with_name("oos_templates.json")
+# The text of the abstain "card" (`glev_student::hybrid::NONE_CARD_TEXT`): every question is also
+# scored against it, and out-of-scope training questions must land nearest it.
+NONE_CARD_TEXT = "none-of-these. The request asks for something no operation of this catalog provides."
 CARD_INDEX = {"filter": 0, "search": 1, "similar": 2, "shared": 3, "reach": 4, "access": 5}
 # GLEVEMB1 header: magic (8), model version, spec version, vocab, specials, rows, dim, max chars,
 # unk id (u32 each), scale, weight (f32 each).
@@ -86,6 +92,34 @@ def fill_templates(part: int, fills: int, seed: int) -> list[dict]:
     return rows
 
 
+def fill_oos(part: int, fills: int, seed: int) -> list[dict]:
+    """Out-of-scope template rows of one parity over the training domains."""
+    templates = json.loads(OOS_TEMPLATES.read_text(encoding="utf-8"))
+    rows = []
+    for domain in DOMAINS:
+        if domain.name not in TRAIN_DOMAINS:
+            continue
+        rng = random.Random(f"{seed}:{domain.name}:oos:{part}")
+        context = _context(domain).to_dict()
+        for lang, texts in templates.items():
+            for index, template in enumerate(texts):
+                if index % 2 != part:
+                    continue
+                for _ in range(fills):
+                    a, b = rng.sample(domain.item_names, 2)
+                    question = template.format(
+                        items=domain.item_plural, singular=domain.item_singular, item=a, item2=b,
+                        topic=rng.choice(domain.topics), category=rng.choice(domain.categories),
+                        connectors=domain.connector_plural, team=rng.choice(domain.team_names),
+                    )
+                    rows.append({
+                        "domain": domain.name, "split": "train", "context": context,
+                        "question": question, "expected_op": "none-of-these", "oos": True,
+                        "lang": lang, "family": f"oos/{lang}/{index}",
+                    })
+    return rows
+
+
 def card_text(card: dict) -> str:
     """`RoutingContext::operation_text`."""
     parameters = ", ".join(f"{p['name']}:{p['type']}" for p in card.get("parameters", []))
@@ -108,6 +142,9 @@ def main() -> None:
     parser.add_argument("--weight", type=float, required=True)
     parser.add_argument("--model-version", type=int, required=True)
     parser.add_argument("--heldout-out", type=Path)
+    parser.add_argument("--none-card", action="store_true",
+                        help="score every question against NONE_CARD_TEXT too and train the "
+                             "out-of-scope templates to land nearest it")
     parser.add_argument("--fills", type=int, default=3)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--lr", type=float, default=0.3)
@@ -121,19 +158,27 @@ def main() -> None:
     examples = [json.loads(line) for path in args.corpus
                 for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     examples += fill_templates(0, args.fills, args.seed)
+    if args.none_card:
+        examples += fill_oos(0, args.fills, args.seed)
     if args.heldout_out:
         args.heldout_out.parent.mkdir(parents=True, exist_ok=True)
+        heldout = fill_templates(1, 1, args.seed)
+        if args.none_card:
+            heldout += fill_oos(1, 1, args.seed)
         with args.heldout_out.open("w", encoding="utf-8") as handle:
-            for row in fill_templates(1, 1, args.seed):
+            for row in heldout:
                 handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
     data, texts = [], {}
     for row in examples:
         cards = row["context"]["operations"]
         ids = [card["id"] for card in cards]
+        card_texts = [card_text(card) for card in cards]
+        if args.none_card:
+            ids.append("none-of-these")
+            card_texts.append(NONE_CARD_TEXT)
         if row.get("expected_op") not in ids:
             continue
-        card_texts = [card_text(card) for card in cards]
         for text in (row["question"], *card_texts):
             texts.setdefault(text, None)
         data.append((row["question"], card_texts, ids.index(row["expected_op"])))
