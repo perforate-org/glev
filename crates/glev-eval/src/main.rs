@@ -5,9 +5,11 @@
 //! glev-eval --compare <BASELINE> <CANDIDATE> [--calibrate | --threshold <p>] [--json]
 //! ```
 //!
-//! A model is `router` (the frozen general router, the default), `hybrid` (the shipped student
-//! ranking with the frozen router's confidence), `student:<path>` (a `glev-student` artifact) or
-//! `hybrid:<path>` (that artifact's ranking with the frozen router's confidence).
+//! A model is `router` (the frozen general router, the default), `hybrid` (the production route,
+//! `glev-hybrid` v3: the shipped student's distribution plus the static embedding's weighted
+//! cosine, with the frozen router's confidence), `hybrid-v2` (the shipped student's ranking alone
+//! with the frozen router's confidence), `student:<path>` (a `glev-student` artifact) or
+//! `hybrid:<path>` (that artifact's ranking with the frozen router's confidence, no embedding).
 //! The legacy spellings `--hybrid` and `--student <path>` still work.
 //!
 //! The cases are the frozen router's fixture plus the blind suite (`suites/blind-v1.jsonl`).
@@ -24,12 +26,13 @@ use glev_eval::{
     Case, Row, Scored, Thresholds, compare, default_cases, frozen_thresholds, rows, score,
 };
 use glev_general_router::{RoutingState, frozen_router};
-use glev_student::{Hybrid, Student, frozen_hybrid};
+use glev_student::{Hybrid, Student, frozen_hybrid, frozen_hybrid_v2};
 
 /// Which model to score.
 enum Model {
     Router,
     Hybrid,
+    HybridV2,
     Student(String),
     /// A student artifact's ranking with the frozen router's confidence (a hybrid candidate).
     HybridWith(String),
@@ -45,6 +48,7 @@ impl Model {
         match text {
             "router" => Ok(Self::Router),
             "hybrid" => Ok(Self::Hybrid),
+            "hybrid-v2" => Ok(Self::HybridV2),
             other => {
                 if let Some(path) = other.strip_prefix("student:") {
                     Ok(Self::Student(path.to_owned()))
@@ -52,7 +56,7 @@ impl Model {
                     Ok(Self::HybridWith(path.to_owned()))
                 } else {
                     Err(format!(
-                        "unknown model {other} (router, hybrid, student:<path> or hybrid:<path>)"
+                        "unknown model {other} (router, hybrid, hybrid-v2, student:<path> or hybrid:<path>)"
                     ))
                 }
             }
@@ -71,6 +75,11 @@ impl Model {
                 cases,
                 thresholds,
             ),
+            Self::HybridV2 => scored(
+                &frozen_hybrid_v2().map_err(|error| error.to_string())?,
+                cases,
+                thresholds,
+            ),
             Self::Student(path) => scored(&read_student(path)?, cases, thresholds),
             Self::HybridWith(path) => {
                 let student = read_student(path)?;
@@ -86,6 +95,10 @@ impl Model {
         match self {
             Self::Router => rows(frozen_router().map_err(|error| error.to_string())?, cases),
             Self::Hybrid => rows(&frozen_hybrid().map_err(|error| error.to_string())?, cases),
+            Self::HybridV2 => rows(
+                &frozen_hybrid_v2().map_err(|error| error.to_string())?,
+                cases,
+            ),
             Self::Student(path) => rows(&read_student(path)?, cases),
             Self::HybridWith(path) => {
                 let student = read_student(path)?;

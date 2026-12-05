@@ -6,6 +6,7 @@ use glev_eval::{
     Case, Report, Thresholds, compare, default_cases, evaluate, frozen_thresholds, score,
 };
 use glev_general_router::{RoutingState, frozen_router};
+use glev_student::{frozen_hybrid, frozen_hybrid_v2};
 
 /// The committed baseline is what the frozen router scores; a candidate model is compared
 /// against this file.
@@ -14,9 +15,23 @@ fn the_frozen_router_reproduces_its_baseline() {
     let cases = default_cases().expect("cases");
     let thresholds = frozen_thresholds().expect("thresholds");
     let report = evaluate(frozen_router().expect("router"), &cases, &thresholds).expect("report");
-    let baseline: Report =
-        serde_json::from_str(include_str!("../baselines/general-router-v1.json"))
-            .expect("baseline");
+    assert_reproduces(&report, include_str!("../baselines/general-router-v1.json"));
+}
+
+/// The production hybrid (v3, with the static embedding) and its predecessor reproduce their
+/// committed baselines.
+#[test]
+fn the_hybrids_reproduce_their_baselines() {
+    let cases = default_cases().expect("cases");
+    let thresholds = frozen_thresholds().expect("thresholds");
+    let v3 = evaluate(&frozen_hybrid().expect("hybrid"), &cases, &thresholds).expect("report");
+    assert_reproduces(&v3, include_str!("../baselines/hybrid-v3.json"));
+    let v2 = evaluate(&frozen_hybrid_v2().expect("hybrid"), &cases, &thresholds).expect("report");
+    assert_reproduces(&v2, include_str!("../baselines/hybrid-v2.json"));
+}
+
+fn assert_reproduces(report: &Report, baseline: &str) {
+    let baseline: Report = serde_json::from_str(baseline).expect("baseline");
     // JSON keeps 17 significant digits but serde_json's default parser may round the last bit,
     // so compare values to 1e-12 rather than bit for bit.
     assert_eq!(

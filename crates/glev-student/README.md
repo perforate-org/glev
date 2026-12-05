@@ -31,4 +31,10 @@ graph's existing abstain threshold would let them through. `frozen_hybrid()` is 
 route: the frozen router's probabilities, sorted, given to the cards in the student's order. The
 top probability, which the per-graph threshold and its calibration read, is bit-for-bit the frozen
 router's, so thresholds keep their meaning; the chosen card is the student's. Both models share
-one feature extraction. `glev-eval hybrid` scores it (`crates/glev-eval/baselines/hybrid-v2.*`).
+one feature extraction.
+
+`glev-hybrid` v3 (the current `frozen_hybrid()`) orders the cards by `ln p_student + w · cos`
+instead, where `cos` is the static-embedding cosine of question and card text (`glev-embed`,
+`w = 6` fixed in its artifact); the confidence is still the frozen router's. `frozen_hybrid_v2()`
+keeps the student-only ranking. `glev-eval hybrid` / `hybrid-v2` score them
+(`crates/glev-eval/baselines/hybrid-v3.*`, `hybrid-v2.*`).

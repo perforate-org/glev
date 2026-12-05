@@ -1,0 +1,24 @@
+[package]
+name = "glev-embed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Static word embeddings for Gleaph routing: a BERT WordPiece tokenizer and an INT8 token table, mean-pooled and compared by cosine"
+
+[lib]
+crate-type = ["rlib"]
+
+[[bin]]
+name = "glev-embed-export"
+path = "src/bin/export.rs"
+
+[dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+# The same Unicode tables as the Hugging Face `tokenizers` BertNormalizer / BertPreTokenizer, so
+# the ids match it exactly.
+unicode-normalization-alignments = "0.1.12"
+unicode_categories = "0.1.1"
+
+[dev-dependencies]
+glev-general-router = { path = "../glev-general-router" }

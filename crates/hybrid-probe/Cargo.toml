@@ -1,0 +1,22 @@
+[package]
+name = "glev-hybrid-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Measurement canister for the routing hybrid: artifact load and per-question instructions of hybrid v2 and v3"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+candid = { workspace = true }
+ic-cdk = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+glev-embed = { path = "../glev-embed" }
+glev-general-router = { path = "../glev-general-router" }
+glev-student = { path = "../glev-student" }
+
+[dev-dependencies]
+pocket-ic = "15.0.0"

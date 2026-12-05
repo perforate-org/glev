@@ -727,6 +727,17 @@ name = "glev-decide"
 version = "0.1.0"
 
 [[package]]
+name = "glev-embed"
+version = "0.1.0"
+dependencies = [
+ "glev-general-router",
+ "serde_json",
+ "sha2",
+ "unicode-normalization-alignments",
+ "unicode_categories",
+]
+
+[[package]]
 name = "glev-eval"
 version = "0.1.0"
 dependencies = [
@@ -746,6 +757,20 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "glev-hybrid-probe"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "glev-embed",
+ "glev-general-router",
+ "glev-student",
+ "ic-cdk",
+ "pocket-ic",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -790,6 +815,7 @@ name = "glev-student"
 version = "0.1.0"
 dependencies = [
  "glev-decide",
+ "glev-embed",
  "glev-general-router",
  "serde",
  "serde_json",
