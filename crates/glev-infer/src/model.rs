@@ -2,6 +2,7 @@
 //! reading the INT8 pack. Tokenization is the caller's job: the forward takes token ids and the
 //! option-marker positions, matching the canister's client-tokenized update path.
 
+use crate::encoder::{Activation, LayerSpec, LayerWeights, Projection, Rope, run_layer, softmax};
 use crate::kernels::{axpy, dot_f32, gelu, gemv_f32_blocked, layer_norm, quantize_row};
 use crate::pack::Pack;
 
@@ -131,7 +132,7 @@ pub struct Model {
     /// Optional token-classification head: (weight [tags, hidden], bias [tags]).
     pub slot_head: Option<SlotHead>,
     /// Per-layer packed projections: [wqkv, wo, wi, wo_mlp].
-    packed_layers: Vec<[PackedDense; 4]>,
+    packed_layers: Vec<[Projection; 4]>,
     /// Per-head-layer packed projections: [in_proj, out_proj, lin1, lin2].
     packed_head: Vec<[PackedDense; 4]>,
 }
@@ -159,10 +160,7 @@ fn tensor_f32(pack: &Pack, name: &str) -> Result<Vec<f32>, String> {
         .tensors
         .get(name)
         .ok_or_else(|| format!("missing {name}"))?;
-    tensor
-        .f32()
-        .map(|values| values.to_vec())
-        .ok_or_else(|| format!("{name}: not F32"))
+    tensor.f32().ok_or_else(|| format!("{name}: not F32"))
 }
 
 fn tensor_dense_f32(pack: &Pack, prefix: &str) -> Result<DenseF32, String> {
@@ -281,37 +279,7 @@ impl Model {
         let layers: Vec<EncoderLayer> = (0..cfg.layers)
             .map(|_| synth_encoder_layer(&mut rng, hidden, cfg.ffn))
             .collect();
-        let packed_layers = layers
-            .iter()
-            .map(|layer| {
-                [
-                    PackedDense::new(
-                        &layer.wqkv.data,
-                        &layer.wqkv.scales,
-                        layer.wqkv.rows,
-                        layer.wqkv.cols,
-                    ),
-                    PackedDense::new(
-                        &layer.wo.data,
-                        &layer.wo.scales,
-                        layer.wo.rows,
-                        layer.wo.cols,
-                    ),
-                    PackedDense::new(
-                        &layer.wi.data,
-                        &layer.wi.scales,
-                        layer.wi.rows,
-                        layer.wi.cols,
-                    ),
-                    PackedDense::new(
-                        &layer.wo_mlp.data,
-                        &layer.wo_mlp.scales,
-                        layer.wo_mlp.rows,
-                        layer.wo_mlp.cols,
-                    ),
-                ]
-            })
-            .collect();
+        let packed_layers = layers.iter().map(pack_encoder_layer).collect();
         let head: Vec<HeadLayer> = (0..cfg.head_layers)
             .map(|_| synth_head_layer(&mut rng, hidden, cfg.head_ffn))
             .collect();
@@ -336,6 +304,11 @@ impl Model {
             cfg,
         }
     }
+}
+
+fn pack_encoder_layer(layer: &EncoderLayer) -> [Projection; 4] {
+    [&layer.wqkv, &layer.wo, &layer.wi, &layer.wo_mlp]
+        .map(|dense| Projection::int8(&dense.data, &dense.scales, dense.rows, dense.cols))
 }
 
 fn packed_head_from(head: &[HeadLayer]) -> Vec<[PackedDense; 4]> {
@@ -398,37 +371,7 @@ impl Model {
                     .unwrap_or(false),
             });
         }
-        let packed_layers = layers
-            .iter()
-            .map(|layer| {
-                [
-                    PackedDense::new(
-                        &layer.wqkv.data,
-                        &layer.wqkv.scales,
-                        layer.wqkv.rows,
-                        layer.wqkv.cols,
-                    ),
-                    PackedDense::new(
-                        &layer.wo.data,
-                        &layer.wo.scales,
-                        layer.wo.rows,
-                        layer.wo.cols,
-                    ),
-                    PackedDense::new(
-                        &layer.wi.data,
-                        &layer.wi.scales,
-                        layer.wi.rows,
-                        layer.wi.cols,
-                    ),
-                    PackedDense::new(
-                        &layer.wo_mlp.data,
-                        &layer.wo_mlp.scales,
-                        layer.wo_mlp.rows,
-                        layer.wo_mlp.cols,
-                    ),
-                ]
-            })
-            .collect();
+        let packed_layers = layers.iter().map(pack_encoder_layer).collect();
         let head = (0..cfg.head_layers)
             .map(|index| {
                 let base = format!("head.layers.{index}");
@@ -478,8 +421,7 @@ impl Model {
                 Some(
                     emb_tensor
                         .f32()
-                        .ok_or_else(|| "embedding dtype is not F32".to_string())?
-                        .to_vec(),
+                        .ok_or_else(|| "embedding dtype is not F32".to_string())?,
                 ),
             )
         } else if let Some((data, scales)) = emb_tensor.int4() {
@@ -509,8 +451,7 @@ impl Model {
             Some(tensor) => {
                 let weight = tensor
                     .f32()
-                    .ok_or_else(|| "slot_head.weight: not F32".to_string())?
-                    .to_vec();
+                    .ok_or_else(|| "slot_head.weight: not F32".to_string())?;
                 Some(SlotHead {
                     weight,
                     bias: tensor_f32(pack, "slot_head.bias")?,
@@ -718,28 +659,29 @@ impl Model {
         let seq = ids.len();
         let mut x = self.embed(ids);
         sig("embed", &x);
-        let mut cos = vec![0.0f32; seq * (cfg.head_dim / 2)];
-        let mut sin = vec![0.0f32; seq * (cfg.head_dim / 2)];
-        for token in 0..seq {
-            for pair in 0..cfg.head_dim / 2 {
-                let theta = 1.0 / cfg.rope_theta.powf((2 * pair) as f32 / cfg.head_dim as f32);
-                let angle = token as f32 * theta;
-                cos[token * (cfg.head_dim / 2) + pair] = angle.cos();
-                sin[token * (cfg.head_dim / 2) + pair] = angle.sin();
-            }
-        }
-        let window = 65usize;
+        let rope = Rope::new(seq, cfg.head_dim, cfg.rope_theta);
+        let spec = LayerSpec {
+            hidden,
+            heads: cfg.heads,
+            head_dim: cfg.head_dim,
+            ffn: cfg.ffn,
+            eps: cfg.hidden_eps,
+            activation: Activation::GeluTanh,
+        };
         for (index, layer) in self.layers.iter().enumerate() {
-            x = self.encoder_layer(
-                layer,
-                &self.packed_layers[index],
-                x,
-                seq,
-                &cos,
-                &sin,
-                window,
-            );
+            let weights = LayerWeights {
+                attn_norm: (!layer.attn_norm.is_empty()).then_some(layer.attn_norm.as_slice()),
+                mlp_norm: &layer.mlp_norm,
+                projections: &self.packed_layers[index],
+                // The routing checkpoint was validated with a 65-token half-window (Hugging Face
+                // ModernBERT's SDPA mask uses local_attention / 2 = 64); kept for parity.
+                window: layer.sliding.then_some(65),
+            };
+            run_layer(&spec, &weights, &mut x, seq, &rope);
             sig(&format!("enc{index}"), &x);
+        }
+        for row in x.chunks_exact_mut(hidden) {
+            layer_norm(row, &self.final_norm, cfg.hidden_eps);
         }
         for token in 0..seq {
             for dim in 0..hidden {
@@ -806,179 +748,6 @@ impl Model {
         let logits = self.scorer(x, markers);
         sig("logits", &logits);
         (logits, tags, tag_scores)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn encoder_layer(
-        &self,
-        layer: &EncoderLayer,
-        packed: &[PackedDense; 4],
-        mut x: Vec<f32>,
-        seq: usize,
-        cos: &[f32],
-        sin: &[f32],
-        window: usize,
-    ) -> Vec<f32> {
-        let cfg = &self.cfg;
-        let hidden = cfg.hidden;
-        let head_dim = cfg.head_dim;
-        let heads = cfg.heads;
-        let mut normed = vec![0.0f32; hidden];
-        let mut q = vec![0.0f32; seq * hidden];
-        let mut k = vec![0.0f32; seq * hidden];
-        let mut v = vec![0.0f32; seq * hidden];
-        let mut x4 = vec![0i8; 4 * hidden];
-        let mut x4_scales = vec![1f32; 4];
-        let mut qkv4 = vec![0.0f32; 4 * 3 * hidden];
-        for tile in (0..seq).step_by(4) {
-            for lane in 0..4 {
-                let token = tile + lane;
-                if token < seq {
-                    normed.copy_from_slice(&x[token * hidden..(token + 1) * hidden]);
-                    if !layer.attn_norm.is_empty() {
-                        layer_norm(&mut normed, &layer.attn_norm, cfg.hidden_eps);
-                    }
-                    x4_scales[lane] =
-                        quantize_row(&normed, &mut x4[lane * hidden..(lane + 1) * hidden]);
-                } else {
-                    x4[lane * hidden..(lane + 1) * hidden].fill(0);
-                    x4_scales[lane] = 1.0;
-                }
-            }
-            packed[0].gemv4(&x4, &x4_scales, &mut qkv4);
-            for lane in 0..4 {
-                let token = tile + lane;
-                if token < seq {
-                    let base = lane * 3 * hidden;
-                    q[token * hidden..(token + 1) * hidden]
-                        .copy_from_slice(&qkv4[base..base + hidden]);
-                    k[token * hidden..(token + 1) * hidden]
-                        .copy_from_slice(&qkv4[base + hidden..base + 2 * hidden]);
-                    v[token * hidden..(token + 1) * hidden]
-                        .copy_from_slice(&qkv4[base + 2 * hidden..base + 3 * hidden]);
-                }
-            }
-        }
-        apply_rope(&mut q, seq, heads, head_dim, cos, sin);
-        apply_rope(&mut k, seq, heads, head_dim, cos, sin);
-        // Head-major attention.
-        let mut qh = vec![0.0f32; heads * seq * head_dim];
-        let mut kh = vec![0.0f32; heads * seq * head_dim];
-        let mut vh = vec![0.0f32; heads * seq * head_dim];
-        for head in 0..heads {
-            for token in 0..seq {
-                let src = token * hidden + head * head_dim;
-                let dst = (head * seq + token) * head_dim;
-                qh[dst..dst + head_dim].copy_from_slice(&q[src..src + head_dim]);
-                kh[dst..dst + head_dim].copy_from_slice(&k[src..src + head_dim]);
-                vh[dst..dst + head_dim].copy_from_slice(&v[src..src + head_dim]);
-            }
-        }
-        let scale = 1.0 / (head_dim as f32).sqrt();
-        let mut attn = vec![0.0f32; seq * hidden];
-        let mut scores = vec![0.0f32; seq];
-        let mut out_row = vec![0.0f32; head_dim];
-        for head in 0..heads {
-            let base = head * seq * head_dim;
-            for query in 0..seq {
-                let q_row = &qh[base + query * head_dim..base + (query + 1) * head_dim];
-                let lo = if layer.sliding {
-                    query.saturating_sub(window)
-                } else {
-                    0
-                };
-                let hi = if layer.sliding {
-                    (query + window + 1).min(seq)
-                } else {
-                    seq
-                };
-                for key in lo..hi {
-                    let k_row = &kh[base + key * head_dim..base + (key + 1) * head_dim];
-                    scores[key - lo] = dot_f32(q_row, k_row) * scale;
-                }
-                softmax(&mut scores[..hi - lo]);
-                out_row.fill(0.0);
-                for key in lo..hi {
-                    let v_row = &vh[base + key * head_dim..base + (key + 1) * head_dim];
-                    axpy(scores[key - lo], v_row, &mut out_row);
-                }
-                let dst = query * hidden + head * head_dim;
-                attn[dst..dst + head_dim].copy_from_slice(&out_row);
-            }
-        }
-        let mut proj4 = vec![0.0f32; 4 * hidden];
-        for tile in (0..seq).step_by(4) {
-            for lane in 0..4 {
-                let token = tile + lane;
-                if token < seq {
-                    x4_scales[lane] = quantize_row(
-                        &attn[token * hidden..(token + 1) * hidden],
-                        &mut x4[lane * hidden..(lane + 1) * hidden],
-                    );
-                } else {
-                    x4[lane * hidden..(lane + 1) * hidden].fill(0);
-                    x4_scales[lane] = 1.0;
-                }
-            }
-            packed[1].gemv4(&x4, &x4_scales, &mut proj4);
-            for lane in 0..4 {
-                let token = tile + lane;
-                if token < seq {
-                    for dim in 0..hidden {
-                        x[token * hidden + dim] += proj4[lane * hidden + dim];
-                    }
-                }
-            }
-        }
-        // MLP with GLU.
-        let ffn = cfg.ffn;
-        let mut x4 = vec![0i8; 4 * hidden];
-        let mut x4_scales = vec![1f32; 4];
-        let mut up4 = vec![0.0f32; 4 * 2 * ffn];
-        let mut ffn4 = vec![0i8; 4 * ffn];
-        let mut ffn4_scales = vec![1f32; 4];
-        let mut down4 = vec![0.0f32; 4 * hidden];
-        for tile in (0..seq).step_by(4) {
-            for lane in 0..4 {
-                let token = tile + lane;
-                if token < seq {
-                    normed.copy_from_slice(&x[token * hidden..(token + 1) * hidden]);
-                    layer_norm(&mut normed, &layer.mlp_norm, cfg.hidden_eps);
-                    x4_scales[lane] =
-                        quantize_row(&normed, &mut x4[lane * hidden..(lane + 1) * hidden]);
-                } else {
-                    x4[lane * hidden..(lane + 1) * hidden].fill(0);
-                    x4_scales[lane] = 1.0;
-                }
-            }
-            packed[2].gemv4(&x4, &x4_scales, &mut up4);
-            for lane in 0..4 {
-                let base = lane * 2 * ffn;
-                let mut gate = vec![0.0f32; ffn];
-                for index in 0..ffn {
-                    gate[index] = gelu(up4[base + index]) * up4[base + ffn + index];
-                }
-                ffn4_scales[lane] = quantize_row(&gate, &mut ffn4[lane * ffn..(lane + 1) * ffn]);
-            }
-            packed[3].gemv4(&ffn4, &ffn4_scales, &mut down4);
-            for lane in 0..4 {
-                let token = tile + lane;
-                if token < seq {
-                    for dim in 0..hidden {
-                        x[token * hidden + dim] += down4[lane * hidden + dim];
-                    }
-                }
-            }
-        }
-        // Final encoder norm is applied after all layers.
-        if std::ptr::eq(layer, self.layers.last().unwrap()) {
-            for token in 0..seq {
-                let mut row = x[token * hidden..(token + 1) * hidden].to_vec();
-                layer_norm(&mut row, &self.final_norm, cfg.hidden_eps);
-                x[token * hidden..(token + 1) * hidden].copy_from_slice(&row);
-            }
-        }
-        x
     }
 
     fn head_layer(
@@ -1148,30 +917,6 @@ impl Model {
     }
 }
 
-fn apply_rope(
-    values: &mut [f32],
-    seq: usize,
-    heads: usize,
-    head_dim: usize,
-    cos: &[f32],
-    sin: &[f32],
-) {
-    let half = head_dim / 2;
-    for token in 0..seq {
-        for head in 0..heads {
-            let base = token * heads * head_dim + head * head_dim;
-            for pair in 0..half {
-                let c = cos[token * half + pair];
-                let s = sin[token * half + pair];
-                let first = values[base + pair];
-                let second = values[base + pair + half];
-                values[base + pair] = first * c - second * s;
-                values[base + pair + half] = first * s + second * c;
-            }
-        }
-    }
-}
-
 fn layernorm_affine(row: &mut [f32], weight: &[f32], bias: &[f32], eps: f32) {
     let n = row.len() as f32;
     let mean = row.iter().sum::<f32>() / n;
@@ -1179,20 +924,6 @@ fn layernorm_affine(row: &mut [f32], weight: &[f32], bias: &[f32], eps: f32) {
     let inv = 1.0 / (variance + eps).sqrt();
     for ((value, weight), bias) in row.iter_mut().zip(weight).zip(bias) {
         *value = (*value - mean) * inv * weight + bias;
-    }
-}
-
-fn softmax(row: &mut [f32]) {
-    let max = row
-        .iter()
-        .fold(f32::NEG_INFINITY, |acc, value| acc.max(*value));
-    let mut sum = 0.0;
-    for value in row.iter_mut() {
-        *value = (*value - max).exp();
-        sum += *value;
-    }
-    for value in row.iter_mut() {
-        *value /= sum;
     }
 }
 

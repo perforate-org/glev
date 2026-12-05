@@ -14,7 +14,12 @@ crate-type = ["cdylib", "rlib"]
 default = []
 # Forward to the kernel project's Clang-built Wasm kernels.
 c-kernel = ["glev-kernels-simd/c-kernel", "dep:glev-kernels-c"]
-canbench = ["dep:canbench-rs"]
+# The embedding benches tokenize on wasm, so canbench builds carry the tokenizer and the
+# deterministic getrandom backend it needs there.
+canbench = ["dep:canbench-rs", "tokenizer", "dep:getrandom"]
+# Text entry point for the embedding model: the stock Hugging Face tokenizer. On wasm32 the final
+# canister must provide the deterministic getrandom backend (see tokenizer-probe).
+tokenizer = ["dep:tokenizers"]
 
 [dependencies]
 # Kernel workspace (glev-kernels, sibling directory).
@@ -24,6 +29,19 @@ glev-kernels-simd = { path = "../../kernels/crates/simd" }
 serde.workspace = true
 serde_json.workspace = true
 canbench-rs = { workspace = true, optional = true }
+getrandom = { version = "0.3", optional = true }
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"], optional = true }
 # canbench's benchmark attribute expands to an ic_cdk entry point plus Candid args.
 ic-cdk.workspace = true
 candid.workspace = true
+
+[dev-dependencies]
+sha2.workspace = true
+
+[[example]]
+name = "embedding_parity"
+required-features = ["tokenizer"]
+
+[[example]]
+name = "embed_texts"
+required-features = ["tokenizer"]

@@ -24,11 +24,13 @@ impl Tensor {
         Some((data, &self.scales))
     }
 
-    pub fn f32(&self) -> Option<&[f32]> {
+    /// F32 payload decoded from little-endian bytes (a copy: the byte buffer has no f32
+    /// alignment guarantee, so it cannot be reinterpreted in place).
+    pub fn f32(&self) -> Option<Vec<f32>> {
         if self.dtype != 0 {
             return None;
         }
-        Some(bytemuck_f32(&self.data))
+        Some(decode_f32(&self.data))
     }
 
     /// INT4 payload: two signed nibbles per byte, per-row F32 scales.
@@ -45,9 +47,12 @@ impl Tensor {
     }
 }
 
-fn bytemuck_f32(data: &[u8]) -> &[f32] {
-    // SAFETY: dtype 0 tensors are f32 little-endian bytes; the pack is aligned per entry.
-    unsafe { std::slice::from_raw_parts(data.as_ptr() as *const f32, data.len() / 4) }
+fn decode_f32(data: &[u8]) -> Vec<f32> {
+    data.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|chunk| f32::from_le_bytes(*chunk))
+        .collect()
 }
 
 #[derive(Debug)]
@@ -133,7 +138,7 @@ impl Pack {
             let scales = if entry.scale_len == 0 {
                 Vec::new()
             } else {
-                bytemuck_f32(&bytes[scale_start..scale_end]).to_vec()
+                decode_f32(&bytes[scale_start..scale_end])
             };
             tensors.insert(
                 entry.name,

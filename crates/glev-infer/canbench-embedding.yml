@@ -1,0 +1,11 @@
+# Embedding benches with the real bekko pack and tokenizer in stable memory. Not part of the
+# default run: the image is a build artifact (never committed). Prepare it, then run:
+#   cargo run --release -p glev-infer --example export_embedding_pack -- MODEL_DIR ../../target/bekko/packs/a8m.int8.pack
+#   cargo run -p glev-infer --example embedding_bench_assets -- MODEL_DIR/tokenizer.json \
+#       ../../target/bekko/packs/a8m.int8.pack ../../target/bekko/bench-stable-memory.bin
+#   CANBENCH_CFG_FILE=canbench-embedding.yml canbench bench_embed --persist
+build_cmd: "RUSTFLAGS='-C target-feature=+simd128 --cfg getrandom_backend=\"custom\"' CARGO_TARGET_DIR=../../target/canbench-laya cargo build --release --target wasm32-unknown-unknown --locked --features canbench,c-kernel"
+wasm_path: "../../target/canbench-laya/wasm32-unknown-unknown/release/glev_infer.wasm"
+results_path: "canbench_embedding_results.yml"
+stable_memory:
+  file: "../../target/bekko/bench-stable-memory.bin"
