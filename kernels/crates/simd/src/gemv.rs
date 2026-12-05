@@ -77,6 +77,103 @@ mod wasm {
             row += 1;
         }
     }
+
+    /// Whether every slice is long enough for the unchecked loads of [`gemv4_tiled`].
+    pub fn gemv4_fits(
+        packed: &[i8],
+        scales: &[f32],
+        x: &[i8],
+        x_scales: &[f32],
+        out: &[f32],
+        rows: usize,
+        cols: usize,
+    ) -> bool {
+        rows.is_multiple_of(4)
+            && cols.is_multiple_of(16)
+            && rows.checked_mul(cols).is_some_and(|n| packed.len() >= n)
+            && cols.checked_mul(4).is_some_and(|n| x.len() >= n)
+            && rows.checked_mul(4).is_some_and(|n| out.len() >= n)
+            && scales.len() >= rows
+            && x_scales.len() >= 4
+    }
+
+    /// One pass per 4-row block: each 16-column chunk loads the block's four weight vectors once
+    /// and multiplies them with all four tokens, so sixteen accumulators stay in registers.
+    pub fn gemv4_tiled(
+        packed: &[i8],
+        scales: &[f32],
+        x: &[i8],
+        x_scales: &[f32],
+        out: &mut [f32],
+        rows: usize,
+        cols: usize,
+    ) {
+        let chunks = cols / 16;
+        let w_ptr = packed.as_ptr();
+        let x_ptr = x.as_ptr();
+        for block in 0..rows / 4 {
+            let mut acc = [[i32x4_splat(0); 4]; 4];
+            for chunk in 0..chunks {
+                let base = (block * chunks + chunk) * 64;
+                let mut w_lo = [i32x4_splat(0); 4];
+                let mut w_hi = [i32x4_splat(0); 4];
+                for lane in 0..4 {
+                    // SAFETY: `gemv4_fits` checked packed.len() >= rows * cols, and
+                    // base + lane * 16 + 16 <= (rows / 4) * chunks * 64 = rows * cols.
+                    let wv = unsafe { v128_load(w_ptr.add(base + lane * 16) as *const v128) };
+                    w_lo[lane] = i16x8_extend_low_i8x16(wv);
+                    w_hi[lane] = i16x8_extend_high_i8x16(wv);
+                }
+                for (token, acc) in acc.iter_mut().enumerate() {
+                    // SAFETY: `gemv4_fits` checked x.len() >= 4 * cols.
+                    let xv =
+                        unsafe { v128_load(x_ptr.add(token * cols + chunk * 16) as *const v128) };
+                    let x_lo = i16x8_extend_low_i8x16(xv);
+                    let x_hi = i16x8_extend_high_i8x16(xv);
+                    for lane in 0..4 {
+                        acc[lane] = i32x4_add(
+                            acc[lane],
+                            i32x4_add(
+                                i32x4_dot_i16x8(w_lo[lane], x_lo),
+                                i32x4_dot_i16x8(w_hi[lane], x_hi),
+                            ),
+                        );
+                    }
+                }
+            }
+            for (token, acc) in acc.iter().enumerate() {
+                for (lane, sum) in acc.iter().enumerate() {
+                    let row = block * 4 + lane;
+                    let total = i32x4_extract_lane::<0>(*sum)
+                        + i32x4_extract_lane::<1>(*sum)
+                        + i32x4_extract_lane::<2>(*sum)
+                        + i32x4_extract_lane::<3>(*sum);
+                    out[token * rows + row] = total as f32 * scales[row] * x_scales[token];
+                }
+            }
+        }
+    }
+}
+
+/// 4-token tiled GEMV over the packed 4-row layout (`glev_kernels_pack::pack_rows_4`): `x` is
+/// `[4][cols]`, `out` is `[4][rows]`. With wasm `simd128` it runs the Rust SIMD kernel, which needs
+/// no Clang build; integer accumulation makes it bit-identical to [`gemv4_tiled_reference`], which
+/// every other build (and any shape the kernel does not take) uses.
+pub fn gemv4_tiled(
+    packed: &[i8],
+    scales: &[f32],
+    x: &[i8],
+    x_scales: &[f32],
+    out: &mut [f32],
+    rows: usize,
+    cols: usize,
+) {
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    if wasm::gemv4_fits(packed, scales, x, x_scales, out, rows, cols) {
+        wasm::gemv4_tiled(packed, scales, x, x_scales, out, rows, cols);
+        return;
+    }
+    gemv4_tiled_reference(packed, scales, x, x_scales, out, rows, cols);
 }
 
 /// Scalar reference for the 4-token tiled GEMV over a packed 4-row layout. This is the oracle the

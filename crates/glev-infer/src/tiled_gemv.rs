@@ -1,7 +1,9 @@
 //! Seam between the model forward and the separate kernel project: one 4-token x 4-row GEMV call.
 //!
-//! On wasm32 with the `c-kernel` feature this dispatches to the Clang-built kernel; otherwise it
-//! uses the kernel project's scalar tiled reference so host tests exercise the same layout.
+//! On wasm32 with the `c-kernel` feature this dispatches to the Clang-built kernel. Other wasm
+//! builds use the kernel project's Rust `simd128` kernel (a canister that cannot build the C
+//! kernel, such as Gleaph's inference canister, still gets SIMD), and host builds a vectorizable
+//! version; all are bit-identical to the scalar tiled reference.
 
 /// `packed` is the 4-row interleaved layout, `x` is `[4][cols]`, `out` is `[4][rows]`.
 pub fn gemv4(
@@ -20,11 +22,49 @@ pub fn gemv4(
         }
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if rows.is_multiple_of(4) && cols.is_multiple_of(16) {
+        gemv4_host(packed, scales, x, x_scales, out, rows, cols);
+        return;
+    }
     #[cfg(not(all(target_arch = "wasm32", feature = "c-kernel")))]
     {
-        glev_kernels_simd::gemv::gemv4_tiled_reference(
-            packed, scales, x, x_scales, out, rows, cols,
-        );
+        glev_kernels_simd::gemv::gemv4_tiled(packed, scales, x, x_scales, out, rows, cols);
+    }
+}
+
+/// Host (non-wasm) version of the tiled reference, written so the compiler vectorizes the 16-byte
+/// runs of the packed layout. Integer accumulation makes it bit-identical to the reference; it
+/// exists so native evaluation over large corpora is practical.
+#[cfg(not(target_arch = "wasm32"))]
+fn gemv4_host(
+    packed: &[i8],
+    scales: &[f32],
+    x: &[i8],
+    x_scales: &[f32],
+    out: &mut [f32],
+    rows: usize,
+    cols: usize,
+) {
+    let chunks = cols / 16;
+    for block in 0..rows / 4 {
+        for token in 0..4 {
+            let x_row = &x[token * cols..(token + 1) * cols];
+            for lane in 0..4 {
+                // Sixteen independent partial sums, reduced once per row: vectorizes cleanly.
+                let mut acc = [0i32; 16];
+                for (chunk, xs) in x_row.as_chunks::<16>().0.iter().enumerate() {
+                    let base = (block * chunks + chunk) * 64 + lane * 16;
+                    let weights = &packed[base..base + 16];
+                    for ((slot, w), v) in acc.iter_mut().zip(weights).zip(xs) {
+                        *slot += i32::from(*w) * i32::from(*v);
+                    }
+                }
+                let index = block * 4 + lane;
+                let total: i32 = acc.iter().sum();
+                out[token * rows + index] = total as f32 * scales[index] * x_scales[token];
+            }
+        }
     }
 }
 
@@ -45,6 +85,14 @@ impl PackedDense {
             packed: glev_kernels_pack::pack_rows_4(values, rows, cols),
             scales: scales.to_vec(),
         }
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn cols(&self) -> usize {
+        self.cols
     }
 
     /// `x` is `[4][cols]`, `out` is `[4][rows]`; `x_scales` has one scale per token row.
