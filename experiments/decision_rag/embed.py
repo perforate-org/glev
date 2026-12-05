@@ -39,7 +39,7 @@ def main() -> None:
     parser.add_argument("--model", required=True, help="sentence-transformers model dir or name")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--device", default=None)
-    parser.add_argument("--batch", type=int, default=128)
+    parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--max-seq", type=int, default=256)
     args = parser.parse_args()
 
@@ -50,14 +50,22 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     def encode(texts: list[str], name: str) -> None:
-        vectors = model.encode(
-            texts, batch_size=args.batch, normalize_embeddings=True, show_progress_bar=True, convert_to_numpy=True
-        )
-        np.save(args.out / f"{name}.npy", vectors.astype(np.float16))
+        """Encodes in blocks into a float16 file, so memory stays flat on large corpora."""
+        dims = model.get_sentence_embedding_dimension()
+        out = np.lib.format.open_memmap(args.out / f"{name}.npy", mode="w+", dtype=np.float16, shape=(len(texts), dims))
+        for start in range(0, len(texts), 20000):
+            block = model.encode(texts[start : start + 20000], batch_size=args.batch, normalize_embeddings=True,
+                                 show_progress_bar=False, convert_to_numpy=True)
+            out[start : start + len(block)] = block.astype(np.float16)
+            print(f"{name}: {start + len(block)}/{len(texts)}", flush=True)
+        out.flush()
+        del out
 
-    docs = [json.loads(line) for line in (args.data / "corpus.jsonl").open(encoding="utf-8")]
+    passages: list[str] = []
     pages: list[dict] = []
-    for index, doc in enumerate(docs):
+    for index, line in enumerate((args.data / "corpus.jsonl").open(encoding="utf-8")):
+        doc = json.loads(line)
+        passages.append(passage_text(doc))
         page = doc["_id"].split("#", 1)[0]
         if not pages or pages[-1]["page"] != page:
             pages.append({"page": page, "title": doc.get("title", ""), "start": index, "end": index + 1,
@@ -75,7 +83,7 @@ def main() -> None:
 
     encode([q["text"] for q in queries], "queries")
     encode([p["text"] for p in pages], "pages")
-    encode([passage_text(d) for d in docs], "passages")
+    encode(passages, "passages")
 
 
 if __name__ == "__main__":

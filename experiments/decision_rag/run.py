@@ -130,7 +130,7 @@ class Corpus:
         for p, page in enumerate(self.pages):
             self.page_of[page["start"] : page["end"]] = p
         self.clusters = [json.loads(line) for line in (emb / "clusters.jsonl").open(encoding="utf-8")]
-        self.passage_vectors = np.load(emb / "passages.npy").astype(np.float32)
+        self.passage_vectors = np.load(emb / "passages.npy", mmap_mode="r")  # float16, read in blocks
         self.page_vectors = np.load(emb / "pages.npy").astype(np.float32)
         self.centroids = np.load(emb / "clusters.npy").astype(np.float32)
         queries = [json.loads(line) for line in (emb / "queries.jsonl").open(encoding="utf-8")]
@@ -183,13 +183,18 @@ class Strategies:
         self.bm25_run = bm25
         self.judge = judge
         self.args = args
+        self._dense: dict[str, list[int]] = {}
 
     def bm25(self, qid: str) -> list[int]:
         return [self.c.index[d] for d in self.bm25_run.get(qid, []) if d in self.c.index]
 
     def dense(self, qid: str) -> list[int]:
         q = self.c.query_vectors[self.c.query_row[qid]]
-        return top(self.c.passage_vectors @ q, 100)
+        if qid not in self._dense:
+            v = self.c.passage_vectors
+            scores = np.concatenate([np.asarray(v[s : s + 100000], dtype=np.float32) @ q for s in range(0, len(v), 100000)])
+            self._dense[qid] = top(scores, 100)
+        return self._dense[qid]
 
     def rrf(self, qid: str) -> list[int]:
         return rrf(self.bm25(qid), self.dense(qid))[:100]
@@ -206,7 +211,7 @@ class Strategies:
         pages = self._cluster_pages(clusters)
         pages = [pages[i] for i in top(self.c.page_vectors[pages] @ q, self.args.keep_pages)]
         passages = [i for p in pages for i in range(self.c.pages[p]["start"], self.c.pages[p]["end"])]
-        sims = self.c.passage_vectors[passages] @ q
+        sims = np.asarray(self.c.passage_vectors[np.array(passages)], dtype=np.float32) @ q
         return [passages[i] for i in np.argsort(-sims)]
 
     def _final(self, query: str, ranked: list[int]) -> list[int]:
