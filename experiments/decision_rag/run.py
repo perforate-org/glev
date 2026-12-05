@@ -123,10 +123,20 @@ def chunks(items: list, size: int) -> list[list]:
 
 class Corpus:
     def __init__(self, data: Path, emb: Path) -> None:
-        self.docs = [json.loads(line) for line in (data / "corpus.jsonl").open(encoding="utf-8")]
-        self.index = {d["_id"]: i for i, d in enumerate(self.docs)}
+        # 1.4M passages: keep ids and byte offsets, read a passage's text only when the judge needs it.
+        self.corpus = (data / "corpus.jsonl").open("rb")
+        self.ids: list[str] = []
+        offsets = []
+        offset = 0
+        for line in self.corpus:
+            offsets.append(offset)
+            offset += len(line)
+            start = line.index(b'"_id": "') + 8
+            self.ids.append(line[start : line.index(b'"', start)].decode())
+        self.offsets = np.array(offsets, dtype=np.int64)
+        self.index = {d: i for i, d in enumerate(self.ids)}
         self.pages = [json.loads(line) for line in (emb / "pages.jsonl").open(encoding="utf-8")]
-        self.page_of = np.zeros(len(self.docs), dtype=np.int64)
+        self.page_of = np.zeros(len(self.ids), dtype=np.int64)
         for p, page in enumerate(self.pages):
             self.page_of[page["start"] : page["end"]] = p
         self.clusters = [json.loads(line) for line in (emb / "clusters.jsonl").open(encoding="utf-8")]
@@ -138,8 +148,12 @@ class Corpus:
         self.query_row = {q["_id"]: i for i, q in enumerate(queries)}
         self.queries = {q["_id"]: q["text"] for q in queries}
 
+    def doc(self, i: int) -> dict:
+        self.corpus.seek(int(self.offsets[i]))
+        return json.loads(self.corpus.readline())
+
     def passage_text(self, i: int) -> str:
-        doc = self.docs[i]
+        doc = self.doc(i)
         text = doc["text"][:PASSAGE_CHARS]
         return f"({doc['title']}) {text}" if doc.get("title") else text
 
@@ -344,7 +358,7 @@ def main() -> None:
         for n, qid in enumerate(sample):
             for name in names:
                 before = (judge.requests, judge.tokens, judge.seconds) if judge else (0, 0, 0.0)
-                ranked = [corpus.docs[i]["_id"] for i in STRATEGIES[name](runner, qid)]
+                ranked = [corpus.ids[i] for i in STRATEGIES[name](runner, qid)]
                 m = metrics(ranked, qrels[qid])
                 positives_pages = {d.split("#")[0] for d, g in qrels[qid].items() if g > 0}
                 m["page_hit1"] = float(bool(ranked) and ranked[0].split("#")[0] in positives_pages)
