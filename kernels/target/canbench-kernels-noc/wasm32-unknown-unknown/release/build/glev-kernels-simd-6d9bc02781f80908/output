@@ -1,0 +1,1 @@
+cargo:rerun-if-changed=c/gemv4.c

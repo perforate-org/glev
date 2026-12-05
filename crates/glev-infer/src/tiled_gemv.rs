@@ -1,7 +1,9 @@
 //! Seam between the model forward and the separate kernel project: one 4-token x 4-row GEMV call.
 //!
-//! On wasm32 with the `c-kernel` feature this dispatches to the Clang-built kernel; otherwise it
-//! uses the kernel project's scalar tiled reference so host tests exercise the same layout.
+//! On wasm32 with the `c-kernel` feature this dispatches to the Clang-built kernel. Other wasm
+//! builds use the kernel project's Rust `simd128` kernel (a canister that cannot build the C
+//! kernel, such as Gleaph's inference canister, still gets SIMD), and host builds a vectorizable
+//! version; all are bit-identical to the scalar tiled reference.
 
 /// `packed` is the 4-row interleaved layout, `x` is `[4][cols]`, `out` is `[4][rows]`.
 pub fn gemv4(
@@ -27,9 +29,7 @@ pub fn gemv4(
     }
     #[cfg(not(all(target_arch = "wasm32", feature = "c-kernel")))]
     {
-        glev_kernels_simd::gemv::gemv4_tiled_reference(
-            packed, scales, x, x_scales, out, rows, cols,
-        );
+        glev_kernels_simd::gemv::gemv4_tiled(packed, scales, x, x_scales, out, rows, cols);
     }
 }
 

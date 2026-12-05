@@ -149,3 +149,21 @@ fn bench_embed_text_ja() -> canbench_rs::BenchResult {
 fn bench_embed_text_en() -> canbench_rs::BenchResult {
     text(QUERY_EN)
 }
+
+/// A canister query starts from the heap its last update left: anything the tokenizer or the
+/// model builds lazily on first use is rebuilt by every query. This bench embeds the same text
+/// twice on a fresh embedder; `first` is what a query pays, `second` the warm cost.
+#[bench(raw)]
+fn bench_embed_text_ja_cold() -> canbench_rs::BenchResult {
+    let embedder = load_embedder();
+    bench_fn(|| {
+        {
+            let _scope = bench_scope("first");
+            black_box(embedder.embed(black_box(QUERY_JA)).expect("embed"));
+        }
+        {
+            let _scope = bench_scope("second");
+            black_box(embedder.embed(black_box(QUERY_JA)).expect("embed"));
+        }
+    })
+}
