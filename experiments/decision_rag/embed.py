@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Embed the passages, pages and queries of a page-complete dataset (build_pages.py output).
+
+Writes float16, L2-normalised matrices next to the dataset under `--out`:
+
+- `passages.npy`: one row per corpus.jsonl line, in file order.
+- `pages.npy` + `pages.jsonl`: one row per page; the page text is its title plus the start of its
+  first passage, the same text the judge reads as the page's description (`page_text`).
+- `queries.npy` + `queries.jsonl`: one row per query.
+
+Needs `sentence-transformers` and `numpy`; runs where the model is (the Mac: the cloud
+containers cannot reach Hugging Face). bekko takes no prefixes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+LEAD_CHARS = 80
+
+
+def page_text(title: str, first_passage: str) -> str:
+    """The description of a page: its title and the start of its first passage."""
+    lead = first_passage[:LEAD_CHARS]
+    return f"{title}: {lead}" if title else lead
+
+
+def passage_text(doc: dict) -> str:
+    return f"{doc['title']}: {doc['text']}" if doc.get("title") else doc["text"]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--model", required=True, help="sentence-transformers model dir or name")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--device", default=None)
+    parser.add_argument("--batch", type=int, default=128)
+    parser.add_argument("--max-seq", type=int, default=256)
+    args = parser.parse_args()
+
+    from sentence_transformers import SentenceTransformer
+
+    model = SentenceTransformer(args.model, device=args.device)
+    model.max_seq_length = args.max_seq
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    def encode(texts: list[str], name: str) -> None:
+        vectors = model.encode(
+            texts, batch_size=args.batch, normalize_embeddings=True, show_progress_bar=True, convert_to_numpy=True
+        )
+        np.save(args.out / f"{name}.npy", vectors.astype(np.float16))
+
+    docs = [json.loads(line) for line in (args.data / "corpus.jsonl").open(encoding="utf-8")]
+    pages: list[dict] = []
+    for index, doc in enumerate(docs):
+        page = doc["_id"].split("#", 1)[0]
+        if not pages or pages[-1]["page"] != page:
+            pages.append({"page": page, "title": doc.get("title", ""), "start": index, "end": index + 1,
+                          "text": page_text(doc.get("title", ""), doc["text"])})
+        else:
+            pages[-1]["end"] = index + 1
+    with (args.out / "pages.jsonl").open("w", encoding="utf-8") as f:
+        for page in pages:
+            f.write(json.dumps(page, ensure_ascii=False) + "\n")
+
+    queries = [json.loads(line) for line in (args.data / "queries.jsonl").open(encoding="utf-8")]
+    with (args.out / "queries.jsonl").open("w", encoding="utf-8") as f:
+        for query in queries:
+            f.write(json.dumps({"_id": query["_id"], "text": query["text"]}, ensure_ascii=False) + "\n")
+
+    encode([q["text"] for q in queries], "queries")
+    encode([p["text"] for p in pages], "pages")
+    encode([passage_text(d) for d in docs], "passages")
+
+
+if __name__ == "__main__":
+    main()
