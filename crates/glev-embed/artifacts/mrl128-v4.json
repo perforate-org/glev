@@ -1,10 +1,10 @@
 {
   "artifact": {
-    "file": "mrl128-v3.bin",
-    "sha256": "0556703cc1200fac2aeffc43695896964e5015d717e7757b606b6ea4ebf78f0e",
+    "file": "mrl128-v4.bin",
+    "sha256": "8e4997a23e4fac7bb06da3da1322696b666ab0cc941d1f22ac25fd9002b18880",
     "bytes": 11417649,
     "format": "GLEVEMB1 (crates/glev-embed/src/artifact.rs)",
-    "model_version": 3,
+    "model_version": 4,
     "tokenizer_spec_version": 1,
     "vocab": 105879,
     "rows": 75512,
@@ -26,7 +26,7 @@
     },
     "tokenizer": "bert-base-multilingual-uncased WordPiece (BertNormalizer lowercase + strip accents + CJK split, BertPreTokenizer)",
     "tokenizer_sha256": "11aaf894a4ccf3d95e8830e27c0f8152791fbbff2b988e29a265580b86edd216",
-    "modifications": "Matryoshka truncation to the first 128 dimensions, rows pruned to the scripts above, quantized to INT8, repackaged with the vocabulary in the GLEVEMB1 format; 2,368 rows fine-tuned for routing (see fine_tuning)"
+    "modifications": "Matryoshka truncation to the first 128 dimensions, rows pruned to the scripts above, quantized to INT8, repackaged with the vocabulary in the GLEVEMB1 format; 2,442 rows fine-tuned for routing (see fine_tuning)"
   },
   "export": {
     "command": "glev-embed-export --tokenizer <model>/0_StaticEmbedding/tokenizer.json --safetensors <model>/0_StaticEmbedding/model.safetensors --dim 128 --weight 6 --keep scripts --out mrl128-v1.bin"
@@ -34,9 +34,9 @@
   "selection": "see fine_tuning.selection (v1 used w = 6 chosen on pooled dev)",
   "fine_tuning": {
     "base": "mrl128-v1.bin (the export above, sha256 2ef89730f5121257b7d4f18d6b0343ba28da226f2424d2f6f04dff27f14e00ca, model version 1, w = 6)",
-    "command": "python3 experiments/static_embed/tune_table.py --corpus <build_corpus.py output> --base mrl128-v1.bin --weight 12 --model-version 3 --none-card --out mrl128-v3.bin",
-    "data": "the student's training corpus (experiments/teacher/build_corpus.py, 2,803 rows); the even-numbered templates of experiments/static_embed/style_templates.json (2,150 templates from four independent LLM writers shown only the six operation definitions) and of oos_templates.json (300 out-of-scope templates, target: the none card), each filled 3 times over the five training domains; no fixture dev/test, wild, blind or probe question",
+    "command": "python3 experiments/static_embed/tune_table.py --corpus <build_corpus.py output> --base mrl128-v1.bin --weight 12 --model-version 4 --none-card --path-reach --out mrl128-v4.bin",
+    "data": "the student's training corpus (experiments/teacher/build_corpus.py, 2,803 rows); the even-numbered templates of experiments/static_embed/style_templates.json (2,150 templates from four independent LLM writers shown only the six operation definitions) and of oos_templates.json (300 out-of-scope templates, target: the none card), and of path_reach_templates.json (120 reach and 120 shortest-path templates by LLM writers shown only the two operation definitions, filled over the training catalogs plus a second reach card over another relationship and a shortest-path card), each filled 3 times over the five training domains; no fixture dev/test, wild, blind or probe question",
     "objective": "softmax over the context's cards plus the none card (glev_student::hybrid::NONE_CARD_TEXT) of 20 * cos(question, card), cross-entropy on the expected card or the none card; Adam lr 0.3, one epoch, batch 32, seed 7, one CPU thread; INT8 kept with the base scale",
-    "selection": "w = 12: the best pooled/dev top-1 (dev, real_dev, blind/dev) of 8, 12, 16; none-card margin 0.1 (glev_student::NONE_CARD_MARGIN): the largest out-of-scope abstention on blind/probe_dev with at most 1.5 pt more in-scope abstention on pooled/dev"
+    "selection": "w = 12 and none-card margin 0.1 kept from v3 (glev_student::NONE_CARD_MARGIN). Seed 7 kept: over seeds 7, 11 and 13 the v3 recipe gives blind/dev 96.8, 94.4, 95.9 and this one 94.2, 94.9, 94.4, so most of the blind/dev drop against the shipped v3 is seed noise; pooled/test 96.6-97.0 vs 97.5-97.9, wild 86.2 vs 93.8-95.0. A larger out-of-scope template set (+600 templates) raised probe abstention to 95% but doubled in-scope abstention (2.5% to 5.5%, real JA questions up to 22%) and was not used."
   }
 }

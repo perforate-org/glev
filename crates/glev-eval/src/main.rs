@@ -6,7 +6,7 @@
 //! ```
 //!
 //! A model is `router` (the frozen general router, the default), `hybrid` (the production route,
-//! `glev-hybrid` v5: the shipped student's distribution plus the static embedding's weighted
+//! `glev-hybrid` v6: the shipped student's distribution plus the static embedding's weighted
 //! cosine and the "none of these" card, with the frozen router's confidence), `hybrid-v2` (the shipped student's ranking alone
 //! with the frozen router's confidence), `student:<path>` (a `glev-student` artifact) or
 //! `hybrid:<path>` (that artifact's ranking with the frozen router's confidence, no embedding).

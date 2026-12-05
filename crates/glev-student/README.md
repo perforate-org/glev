@@ -33,14 +33,15 @@ top probability, which the per-graph threshold and its calibration read, is bit-
 router's, so thresholds keep their meaning; the chosen card is the student's. Both models share
 one feature extraction.
 
-`glev-hybrid` v3 to v5 (v5 is the current `frozen_hybrid()`) order the cards by `ln p_student + w · cos`
+`glev-hybrid` v3 to v6 (v6 is the current `frozen_hybrid()`) order the cards by `ln p_student + w · cos`
 instead, where `cos` is the static-embedding cosine of question and card text (`glev-embed`,
 `w` fixed in its artifact: v3 used the pretrained table with `w = 6`, v4 the table fine-tuned for
-routing with `w = 16`, v5 a table also trained on out-of-scope questions with `w = 12`); the
-confidence is still the frozen router's. v5 also abstains (`AbstainReason::OutOfScopeModel`)
+routing with `w = 16`, v5 a table also trained on out-of-scope questions with `w = 12`, v6 that table also trained on
+reach and shortest-path questions over a wider catalog, `w = 12`); the
+confidence is still the frozen router's. v5 and v6 also abstain (`AbstainReason::OutOfScopeModel`)
 when the question is nearer the "none of these" card text than every operation card by more than
 `NONE_CARD_MARGIN` (0.1); callers that apply the rule and threshold themselves read this from
 `Hybrid::route`. `frozen_hybrid_v2()`
 keeps the student-only ranking. `glev-eval hybrid` / `hybrid-v2` score them
-(`crates/glev-eval/baselines/hybrid-v5.*`, `hybrid-v2.*`; `hybrid-v3.*` and `hybrid-v4.*` are
+(`crates/glev-eval/baselines/hybrid-v6.*`, `hybrid-v2.*`; `hybrid-v3.*` to `hybrid-v5.*` are
 kept as records).

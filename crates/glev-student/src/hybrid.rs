@@ -97,8 +97,8 @@ impl<'a> Hybrid<'a> {
     }
 
     /// The version answers carry: the student's version plus one (so it never equals a frozen
-    /// router version, 1), plus the embedding's version when there is one (`glev-hybrid` v5 for
-    /// student v1 with embedding v3).
+    /// router version, 1), plus the embedding's version when there is one (`glev-hybrid` v6 for
+    /// student v1 with embedding v4).
     pub fn version(&self) -> u32 {
         self.student
             .model_version()

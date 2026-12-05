@@ -1,4 +1,4 @@
-"""Fine-tune the static embedding table for routing (`glev-embed` model version 3).
+"""Fine-tune the static embedding table for routing (`glev-embed` model version 4).
 
 The pretrained table (`mrl128-v1`) ranks cards by cosine but does not know which wordings select
 which operation. This script trains its rows so that, for each training question, the cosine with
@@ -7,6 +7,10 @@ context's cards, temperature `--tau`). Only rows that occur in the training text
 neighbours of a moved word stay where they were, which is what lets a wording learned on the
 training domains carry to unseen domains and card texts. With `--none-card`, every question is
 also scored against `NONE_CARD_TEXT`, and the out-of-scope templates must land nearest it.
+With `--path-reach`, `path_reach_templates.json` is filled over a wider catalog (a second reach
+card over another relationship and a shortest-path card), so that the table learns which
+relationship a reach question names and what a shortest-path question looks like; the training
+catalogs otherwise hold one reach card and no path card.
 
 Training questions: the student's corpus (`experiments/teacher/build_corpus.py`) plus
 `style_templates.json` (and with `--none-card` `oos_templates.json`) filled over the five training
@@ -21,8 +25,8 @@ into `--heldout-out` (a style-held-out set).
     cargo build --release -p glev-embed --example table_rows
     python3 experiments/teacher/build_corpus.py --out target/teacher/train-input.jsonl
     python3 experiments/static_embed/tune_table.py --corpus target/teacher/train-input.jsonl \\
-        --base target/embed/mrl128-v1.bin --weight 12 --model-version 3 --none-card \\
-        --out crates/glev-embed/artifacts/mrl128-v3.bin
+        --base target/embed/mrl128-v1.bin --weight 12 --model-version 4 --none-card --path-reach \\
+        --out crates/glev-embed/artifacts/mrl128-v4.bin
 
 Needs `torch` (CPU is enough: about ten seconds). One thread, fixed seed.
 """
@@ -48,6 +52,20 @@ from generate import DOMAINS, TRAIN_DOMAINS, _context  # noqa: E402
 TABLE_ROWS = ROOT / "target" / "release" / "examples" / "table_rows"
 TEMPLATES = Path(__file__).with_name("style_templates.json")
 OOS_TEMPLATES = Path(__file__).with_name("oos_templates.json")
+PATH_REACH_TEMPLATES = Path(__file__).with_name("path_reach_templates.json")
+# A second item-to-item relationship per training domain, and a natural word for each relationship
+# (English, Japanese), for catalogs with two reach cards and a shortest-path card.
+SECOND_EDGE = {
+    "bibliographic": "SAME_TOPIC_AS", "movies": "REMAKE_OF", "commerce": "COMPATIBLE_WITH",
+    "biology": "INTERACTS_WITH", "social": "REPOSTS",
+}
+EDGE_WORDS = {
+    "CITES": ("citations", "引用"), "SAME_TOPIC_AS": ("topic links", "同じテーマのつながり"),
+    "SEQUEL_OF": ("sequels", "続編"), "REMAKE_OF": ("remakes", "リメイク"),
+    "ACCESSORY_OF": ("accessories", "アクセサリー関係"), "COMPATIBLE_WITH": ("compatibility", "互換性"),
+    "PATHWAY_OF": ("pathways", "経路"), "INTERACTS_WITH": ("interactions", "相互作用"),
+    "REPLY_TO": ("replies", "返信"), "REPOSTS": ("reposts", "リポスト"),
+}
 # The text of the abstain "card" (`glev_student::hybrid::NONE_CARD_TEXT`): every question is also
 # scored against it, and out-of-scope training questions must land nearest it.
 NONE_CARD_TEXT = "none-of-these. The request asks for something no operation of this catalog provides."
@@ -120,6 +138,73 @@ def fill_oos(part: int, fills: int, seed: int) -> list[dict]:
     return rows
 
 
+def extended_context(domain) -> dict:
+    """The training catalog plus a reach card over a second relationship and a shortest-path card,
+    so that the table learns to tell reach cards apart by relationship and to know paths."""
+    context = _context(domain).to_dict()
+    second = SECOND_EDGE[domain.name]
+    label = domain.item_label
+    context["graph"]["edges"].append({"from": label, "name": second, "to": label})
+    words = EDGE_WORDS[second][0]
+    context["operations"] += [
+        {
+            "id": f"{second.lower()}-reach",
+            "description": f"Follow {second} ({words}) from a starting {domain.item_singular} for a "
+                           f"bounded number of hops.",
+            "parameters": [{"name": "start", "type": "string", "required": True},
+                           {"name": "hops", "type": "int", "required": True}],
+            "result": ["name", "depth"],
+        },
+        {
+            "id": f"shortest-{domain.path_edge.lower()}-path",
+            "description": f"Shortest {domain.path_edge} chain between two named "
+                           f"{domain.item_plural}.",
+            "parameters": [{"name": "from", "type": "string", "required": True},
+                           {"name": "to", "type": "string", "required": True}],
+            "result": ["path", "length"],
+        },
+    ]
+    return context
+
+
+def fill_path_reach(part: int, fills: int, seed: int) -> list[dict]:
+    """Path and relationship-named reach templates over the extended training catalogs."""
+    templates = json.loads(PATH_REACH_TEMPLATES.read_text(encoding="utf-8"))
+    rows = []
+    for domain in DOMAINS:
+        if domain.name not in TRAIN_DOMAINS:
+            continue
+        rng = random.Random(f"{seed}:{domain.name}:path-reach:{part}")
+        context = extended_context(domain)
+        ids = [card["id"] for card in context["operations"]]
+        second = SECOND_EDGE[domain.name]
+        for kind, languages in templates.items():
+            for lang, texts in languages.items():
+                for index, template in enumerate(texts):
+                    if index % 2 != part:
+                        continue
+                    for _ in range(fills):
+                        a, b = rng.sample(domain.item_names, 2)
+                        edge = domain.path_edge if kind == "path" else rng.choice(
+                            (domain.path_edge, second))
+                        word = EDGE_WORDS[edge][0 if lang == "en" else 1]
+                        question = template.format(
+                            item=a, item2=b, edge=edge, edge_word=word,
+                            hops=rng.randint(1, 4), items=domain.item_plural)
+                        if kind == "path":
+                            expected = f"shortest-{domain.path_edge.lower()}-path"
+                        elif edge == second:
+                            expected = f"{second.lower()}-reach"
+                        else:
+                            expected = ids[CARD_INDEX["reach"]]
+                        rows.append({
+                            "domain": domain.name, "split": "train", "context": context,
+                            "question": question, "expected_op": expected, "lang": lang,
+                            "family": f"path-reach/{kind}/{lang}/{index}",
+                        })
+    return rows
+
+
 def card_text(card: dict) -> str:
     """`RoutingContext::operation_text`."""
     parameters = ", ".join(f"{p['name']}:{p['type']}" for p in card.get("parameters", []))
@@ -142,6 +227,9 @@ def main() -> None:
     parser.add_argument("--weight", type=float, required=True)
     parser.add_argument("--model-version", type=int, required=True)
     parser.add_argument("--heldout-out", type=Path)
+    parser.add_argument("--path-reach", action="store_true",
+                        help="add path_reach_templates.json over catalogs with a second reach "
+                             "card and a shortest-path card")
     parser.add_argument("--none-card", action="store_true",
                         help="score every question against NONE_CARD_TEXT too and train the "
                              "out-of-scope templates to land nearest it")
@@ -158,6 +246,8 @@ def main() -> None:
     examples = [json.loads(line) for path in args.corpus
                 for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     examples += fill_templates(0, args.fills, args.seed)
+    if args.path_reach:
+        examples += fill_path_reach(0, args.fills, args.seed)
     if args.none_card:
         examples += fill_oos(0, args.fills, args.seed)
     if args.heldout_out:

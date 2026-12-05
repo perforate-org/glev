@@ -25,7 +25,7 @@ fn the_hybrids_reproduce_their_baselines() {
     let cases = default_cases().expect("cases");
     let thresholds = frozen_thresholds().expect("thresholds");
     let v3 = evaluate(&frozen_hybrid().expect("hybrid"), &cases, &thresholds).expect("report");
-    assert_reproduces(&v3, include_str!("../baselines/hybrid-v5.json"));
+    assert_reproduces(&v3, include_str!("../baselines/hybrid-v6.json"));
     let v2 = evaluate(&frozen_hybrid_v2().expect("hybrid"), &cases, &thresholds).expect("report");
     assert_reproduces(&v2, include_str!("../baselines/hybrid-v2.json"));
 }
