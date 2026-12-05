@@ -332,6 +332,7 @@ impl Model {
             scorer_norm_b: vec![0.0; hidden],
             scorer1: synth_dense_f32(&mut rng, hidden, hidden),
             scorer2: synth_dense_f32(&mut rng, 1, hidden),
+            slot_head: None,
             cfg,
         }
     }

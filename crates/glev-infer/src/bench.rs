@@ -155,46 +155,6 @@ fn bench_gemv_qkv_one_token_f32() -> canbench_rs::BenchResult {
     })
 }
 
-#[bench(raw)]
-fn bench_gemv_qkv_one_token_8rows() -> canbench_rs::BenchResult {
-    let fixture = black_box(fixture());
-    let weights = black_box(&fixture.weights);
-    let x = black_box(vec![1i8; 768]);
-    let mut out = vec![0f32; 2304];
-    canbench_rs::bench_fn(move || {
-        crate::kernels::gemv_i8_8rows(
-            &weights.wqkv,
-            2304,
-            768,
-            &weights.wqkv_scales,
-            &x,
-            1.0,
-            &mut out,
-        );
-        black_box(out.first().copied());
-    })
-}
-
-#[bench(raw)]
-fn bench_gemv_qkv_one_token_unrolled() -> canbench_rs::BenchResult {
-    let fixture = black_box(fixture());
-    let weights = black_box(&fixture.weights);
-    let x = black_box(vec![1i8; 768]);
-    let mut out = vec![0f32; 2304];
-    canbench_rs::bench_fn(move || {
-        crate::kernels::gemv_i8_unrolled(
-            &weights.wqkv,
-            2304,
-            768,
-            &weights.wqkv_scales,
-            &x,
-            1.0,
-            &mut out,
-        );
-        black_box(out.first().copied());
-    })
-}
-
 fn full_model_config() -> ModelConfig {
     let layer_types = (0..14)
         .map(|index| {
@@ -218,6 +178,14 @@ fn full_model_config() -> ModelConfig {
         rope_theta: 160_000.0,
         // Small vocabulary: embedding *lookup* cost is per token, independent of table size.
         vocab: 1024,
+        slot_tag_names: Vec::new(),
+        route_options: Vec::new(),
+        bos_token_id: 2,
+        mask_token_id: 4,
+        window_tokens: 0,
+        window_stride: 0,
+        short_window_tokens: 0,
+        slot_top2_threshold: 0.0,
     }
 }
 
@@ -230,68 +198,6 @@ fn bench_full_model_l141() -> canbench_rs::BenchResult {
     let markers = vec![12usize, 30, 48, 66, 84, 102];
     canbench_rs::bench_fn(move || {
         black_box(model.forward(&ids, &markers));
-    })
-}
-
-#[bench(raw)]
-fn bench_gemv_qkv_one_token_unroll2() -> canbench_rs::BenchResult {
-    let fixture = black_box(fixture());
-    let weights = black_box(&fixture.weights);
-    let x = black_box(vec![1i8; 768]);
-    let mut out = vec![0f32; 2304];
-    canbench_rs::bench_fn(move || {
-        crate::kernels::gemv_i8_unroll2(
-            &weights.wqkv,
-            2304,
-            768,
-            &weights.wqkv_scales,
-            &x,
-            1.0,
-            &mut out,
-        );
-        black_box(out.first().copied());
-    })
-}
-
-#[bench(raw)]
-fn bench_gemv_qkv_batch2() -> canbench_rs::BenchResult {
-    let fixture = black_box(fixture());
-    let weights = black_box(&fixture.weights);
-    let x = black_box(vec![1i8; 2 * 768]);
-    let x_scales = black_box(vec![0.5f32; 2]);
-    let mut out = vec![0f32; 2 * 2304];
-    canbench_rs::bench_fn(move || {
-        crate::kernels::gemv_i8_batch2(
-            &weights.wqkv,
-            2304,
-            768,
-            &fixture.weights.wqkv_scales,
-            &x,
-            &x_scales,
-            &mut out,
-        );
-        black_box(out.first().copied());
-    })
-}
-
-#[bench(raw)]
-fn bench_gemv_qkv_batch2_explicit() -> canbench_rs::BenchResult {
-    let fixture = black_box(fixture());
-    let weights = black_box(&fixture.weights);
-    let x = black_box(vec![1i8; 2 * 768]);
-    let x_scales = black_box(vec![0.5f32; 2]);
-    let mut out = vec![0f32; 2 * 2304];
-    canbench_rs::bench_fn(move || {
-        crate::kernels::gemv_i8_batch2_explicit(
-            &weights.wqkv,
-            2304,
-            768,
-            &fixture.weights.wqkv_scales,
-            &x,
-            &x_scales,
-            &mut out,
-        );
-        black_box(out.first().copied());
     })
 }
 
@@ -391,4 +297,55 @@ fn bench_attn_qk_i8_l141() -> canbench_rs::BenchResult {
             }
         }
     })
+}
+
+/// One bekko-embedding-v1 encoder layer (mmBERT-small pruned: hidden 384, 6 heads of 64, GLU FFN
+/// 1152, RoPE theta 160000) at `seq_len` tokens. bekko-a8m has 4 such layers and bekko-a25m 13,
+/// so a forward pass costs about 4x or 13x this plus the embedding lookup and mean pooling.
+/// Attention here is global at every length (mmBERT's local layers use a 128-token window, so
+/// above 128 tokens this slightly overstates the cost).
+fn bekko_layer(seq_len: usize) -> canbench_rs::BenchResult {
+    let shape = LayerShape {
+        seq_len,
+        hidden: 384,
+        heads: 6,
+        head_dim: 64,
+        ffn: 1152,
+        rope_theta: 160_000.0,
+    };
+    let weights = synthetic_weights(shape);
+    let mut workspace = Workspace::new(shape);
+    let initial: Vec<f32> = (0..seq_len * shape.hidden)
+        .map(|index| ((index * 37 % 101) as f32 - 50.0) / 50.0)
+        .collect();
+    canbench_rs::bench_fn(move || {
+        let mut input = initial.clone();
+        workspace.run_layer(&weights, &mut input);
+        black_box(input.first().copied());
+    })
+}
+
+#[bench(raw)]
+fn bench_bekko_layer_l16() -> canbench_rs::BenchResult {
+    bekko_layer(16)
+}
+
+#[bench(raw)]
+fn bench_bekko_layer_l32() -> canbench_rs::BenchResult {
+    bekko_layer(32)
+}
+
+#[bench(raw)]
+fn bench_bekko_layer_l128() -> canbench_rs::BenchResult {
+    bekko_layer(128)
+}
+
+#[bench(raw)]
+fn bench_bekko_layer_l256() -> canbench_rs::BenchResult {
+    bekko_layer(256)
+}
+
+#[bench(raw)]
+fn bench_bekko_layer_l512() -> canbench_rs::BenchResult {
+    bekko_layer(512)
 }
