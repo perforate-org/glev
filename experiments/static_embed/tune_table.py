@@ -1,0 +1,198 @@
+"""Fine-tune the static embedding table for routing (`glev-embed` model version 2).
+
+The pretrained table (`mrl128-v1`) ranks cards by cosine but does not know which wordings select
+which operation. This script trains its rows so that, for each training question, the cosine with
+the expected card beats the cosine with the other cards of the same context (softmax over the
+context's cards, temperature `--tau`). Only rows that occur in the training texts move; pretrained
+neighbours of a moved word stay where they were, which is what lets a wording learned on the
+training domains carry to unseen domains and card texts.
+
+Training questions: the student's corpus (`experiments/teacher/build_corpus.py`) plus
+`style_templates.json` filled over the five training domains of `generate.py`. The templates were
+written for this purpose by an LLM that was shown only the six operation definitions, never the
+fixture or the blind suite. Ten templates whose wording coincides with known blind-suite failures
+("lookalikes", "along the lines of", "in the vein of", "reminiscent of", "same vibe", "fans of",
+"好きな人", "好きなら", "合う") were removed before any measurement, so blind numbers stay honest.
+Even-numbered templates train; odd-numbered ones are filled into `--heldout-out` (a style-held-out
+set for choosing `w`).
+
+    cargo build --release -p glev-embed --example table_rows
+    python3 experiments/teacher/build_corpus.py --out target/teacher/train-input.jsonl
+    python3 experiments/static_embed/tune_table.py --corpus target/teacher/train-input.jsonl \
+        --base crates/glev-embed/artifacts/mrl128-v1.bin --weight 16 --model-version 2 \
+        --out crates/glev-embed/artifacts/mrl128-v2.bin --heldout-out target/embed/style-heldout.jsonl
+
+Needs `torch` (CPU is enough: about ten seconds). One thread, fixed seed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import random
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "experiments" / "general_routing"))
+from generate import DOMAINS, TRAIN_DOMAINS, _context  # noqa: E402
+
+TABLE_ROWS = ROOT / "target" / "release" / "examples" / "table_rows"
+TEMPLATES = Path(__file__).with_name("style_templates.json")
+CARD_INDEX = {"filter": 0, "search": 1, "similar": 2, "shared": 3, "reach": 4, "access": 5}
+# GLEVEMB1 header: magic (8), model version, spec version, vocab, specials, rows, dim, max chars,
+# unk id (u32 each), scale, weight (f32 each).
+VERSION_AT, ROWS_AT, SCALE_AT, WEIGHT_AT = 8, 24, 40, 44
+DIGEST = 32
+
+
+def fill_templates(part: int, fills: int, seed: int) -> list[dict]:
+    """Template rows of one parity (0 trains, 1 is held out), `fills` fillings each."""
+    templates = json.loads(TEMPLATES.read_text(encoding="utf-8"))
+    rows = []
+    for domain in DOMAINS:
+        if domain.name not in TRAIN_DOMAINS:
+            continue
+        rng = random.Random(f"{seed}:{domain.name}:style:{part}")
+        context = _context(domain).to_dict()
+        cards = context["operations"]
+        for kind, languages in templates.items():
+            for lang, texts in languages.items():
+                for index, template in enumerate(texts):
+                    if index % 2 != part:
+                        continue
+                    for _ in range(fills):
+                        a, b = rng.sample(domain.item_names, 2)
+                        year = rng.randint(domain.years[0], domain.years[1] - 6)
+                        question = template.format(
+                            items=domain.item_plural, singular=domain.item_singular, item=a,
+                            item2=b, topic=rng.choice(domain.topics),
+                            category=rng.choice(domain.categories), year_from=year,
+                            year_to=year + rng.randint(1, 6), hops=rng.randint(1, 4),
+                            connectors=domain.connector_plural, edge=domain.path_edge,
+                            team=rng.choice(domain.team_names),
+                        )
+                        rows.append({
+                            "domain": domain.name, "split": "train", "context": context,
+                            "question": question, "expected_op": cards[CARD_INDEX[kind]]["id"],
+                            "lang": lang, "family": f"style/{kind}/{lang}/{index}",
+                        })
+    return rows
+
+
+def card_text(card: dict) -> str:
+    """`RoutingContext::operation_text`."""
+    parameters = ", ".join(f"{p['name']}:{p['type']}" for p in card.get("parameters", []))
+    return f"{card['id']}. {card['description']} Parameters: {parameters}."
+
+
+def table_rows(texts: list[str]) -> list[list[int]]:
+    lines = "".join(json.dumps(text, ensure_ascii=False) + "\n" for text in texts)
+    result = subprocess.run([str(TABLE_ROWS)], input=lines, capture_output=True, text=True,
+                            check=True)
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--corpus", type=Path, nargs="+", required=True)
+    parser.add_argument("--base", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--weight", type=float, required=True)
+    parser.add_argument("--model-version", type=int, required=True)
+    parser.add_argument("--heldout-out", type=Path)
+    parser.add_argument("--fills", type=int, default=3)
+    parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--lr", type=float, default=0.3)
+    parser.add_argument("--tau", type=float, default=20.0)
+    parser.add_argument("--batch", type=int, default=32)
+    parser.add_argument("--seed", type=int, default=7)
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    torch.manual_seed(args.seed)
+
+    examples = [json.loads(line) for path in args.corpus
+                for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    examples += fill_templates(0, args.fills, args.seed)
+    if args.heldout_out:
+        args.heldout_out.parent.mkdir(parents=True, exist_ok=True)
+        with args.heldout_out.open("w", encoding="utf-8") as handle:
+            for row in fill_templates(1, 1, args.seed):
+                handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+    data, texts = [], {}
+    for row in examples:
+        cards = row["context"]["operations"]
+        ids = [card["id"] for card in cards]
+        if row.get("expected_op") not in ids:
+            continue
+        card_texts = [card_text(card) for card in cards]
+        for text in (row["question"], *card_texts):
+            texts.setdefault(text, None)
+        data.append((row["question"], card_texts, ids.index(row["expected_op"])))
+    order = list(texts)
+    for text, rows in zip(order, table_rows(order)):
+        texts[text] = rows
+
+    raw = args.base.read_bytes()
+    count, = struct.unpack_from("<I", raw, ROWS_AT)
+    dim, = struct.unpack_from("<I", raw, ROWS_AT + 4)
+    start = len(raw) - DIGEST - count * dim
+    table = np.frombuffer(raw[start:len(raw) - DIGEST], dtype=np.int8).reshape(count, dim)
+    used = sorted({row for rows in texts.values() for row in rows})
+    local = {row: index for index, row in enumerate(used)}
+    for text in texts:
+        texts[text] = [local[row] for row in texts[text]]
+    weights = torch.tensor(table[used].astype(np.float32), requires_grad=True)
+    optimizer = torch.optim.Adam([weights], lr=args.lr)
+
+    def vectors(batch: list[str]) -> torch.Tensor:
+        flat, offsets = [], []
+        for text in batch:
+            offsets.append(len(flat))
+            flat.extend(texts[text])
+        summed = torch.nn.functional.embedding_bag(
+            torch.tensor(flat, dtype=torch.long), weights,
+            torch.tensor(offsets, dtype=torch.long), mode="sum")
+        return summed / (summed.norm(dim=1, keepdim=True) + 1e-9)
+
+    rng = random.Random(args.seed)
+    for epoch in range(args.epochs):
+        rng.shuffle(data)
+        right = 0
+        for at in range(0, len(data), args.batch):
+            batch = data[at:at + args.batch]
+            questions = vectors([question for question, _, _ in batch])
+            loss = torch.zeros(())
+            for index, (_, card_texts, expected) in enumerate(batch):
+                scores = args.tau * (vectors(card_texts) @ questions[index])
+                loss = loss + torch.nn.functional.cross_entropy(
+                    scores[None], torch.tensor([expected]))
+                right += int(scores.argmax().item() == expected)
+            optimizer.zero_grad()
+            (loss / len(batch)).backward()
+            optimizer.step()
+        print(f"epoch {epoch}: {len(data)} questions, cosine top-1 during the epoch "
+              f"{right / len(data):.3f}")
+
+    tuned = table.copy()
+    tuned[used] = np.clip(np.rint(weights.detach().numpy()), -127, 127).astype(np.int8)
+    changed = int((tuned != table).any(axis=1).sum())
+    body = bytearray(raw[:start])
+    struct.pack_into("<I", body, VERSION_AT, args.model_version)
+    struct.pack_into("<f", body, WEIGHT_AT, args.weight)
+    body += tuned.tobytes()
+    args.out.write_bytes(bytes(body) + hashlib.sha256(body).digest())
+    print(f"{changed} of {count} rows changed; wrote {args.out} "
+          f"(sha256 {hashlib.sha256(args.out.read_bytes()).hexdigest()})")
+
+
+if __name__ == "__main__":
+    main()

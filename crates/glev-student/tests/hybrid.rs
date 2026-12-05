@@ -80,16 +80,16 @@ fn the_hybrids_keep_the_frozen_confidence() {
 }
 
 #[test]
-fn v2_chooses_the_student_top_and_v3_adds_the_weighted_cosine() {
+fn v2_chooses_the_student_top_and_production_adds_the_weighted_cosine() {
     let student = frozen_student().expect("student");
     let embedding = frozen_embedding().expect("embedding");
     let (v2, v3) = (
         frozen_hybrid_v2().expect("v2"),
-        frozen_hybrid().expect("v3"),
+        frozen_hybrid().expect("production"),
     );
     assert_eq!(v2.version(), 2);
-    assert_eq!(v3.version(), 3);
-    assert_eq!(embedding.weight(), 6.0);
+    assert_eq!(v3.version(), 4);
+    assert_eq!(embedding.weight(), 16.0);
     let mut changed = 0;
     for (question, context) in fixture() {
         let probabilities = student.probabilities(&question, &context);
@@ -111,7 +111,7 @@ fn v2_chooses_the_student_top_and_v3_adds_the_weighted_cosine() {
         let scores = probabilities
             .iter()
             .zip(&cosines)
-            .map(|((id, p), cosine)| (id.clone(), p.max(1e-12).ln() + 6.0 * cosine))
+            .map(|((id, p), cosine)| (id.clone(), p.max(1e-12).ln() + 16.0 * cosine))
             .collect::<Vec<_>>();
         let chosen = top(&v3.probabilities(&question, &context)).0;
         assert_eq!(chosen, top(&scores).0, "{question}");

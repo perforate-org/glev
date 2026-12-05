@@ -66,8 +66,9 @@ impl std::fmt::Display for HybridError {
 
 impl std::error::Error for HybridError {}
 
-/// The production route (`glev-hybrid` v3): the shipped student's distribution with the shipped
-/// static embedding as a tie-breaker, and the frozen router's confidence.
+/// The production route (`glev-hybrid` v4): the shipped student's distribution with the shipped
+/// static embedding (fine-tuned table, model version 2) as a tie-breaker, and the frozen router's
+/// confidence.
 pub fn frozen_hybrid() -> Result<Hybrid<'static>, HybridError> {
     let student = frozen_student().map_err(HybridError::Student)?;
     let router = glev_general_router::frozen_router().map_err(HybridError::Router)?;

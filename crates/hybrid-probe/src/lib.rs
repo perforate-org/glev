@@ -45,17 +45,20 @@ fn load(which: String) -> Result<Measured, String> {
     })
 }
 
-/// The hybrid's probabilities for one question (`version` 2 or 3).
+/// The hybrid's probabilities for one question (`version` 2, or the production version).
 #[ic_cdk::update]
 fn route(version: u32, question: String, context: String) -> Result<Measured, String> {
     let context: RoutingContext =
         serde_json::from_str(&context).map_err(|error| error.to_string())?;
-    let hybrid = match version {
-        2 => glev_student::frozen_hybrid_v2(),
-        3 => glev_student::frozen_hybrid(),
-        other => return Err(format!("unknown hybrid v{other}")),
+    let hybrid = if version == 2 {
+        glev_student::frozen_hybrid_v2()
+    } else {
+        glev_student::frozen_hybrid()
     }
     .map_err(|error| error.to_string())?;
+    if hybrid.version() != version {
+        return Err(format!("unknown hybrid v{version}"));
+    }
     measure(|| {
         let (ordered, confidence) = hybrid.predict(&question, &context);
         Ok(format!(
