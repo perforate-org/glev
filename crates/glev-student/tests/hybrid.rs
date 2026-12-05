@@ -91,7 +91,7 @@ fn v2_chooses_the_student_top_and_production_adds_the_weighted_cosine() {
         frozen_hybrid().expect("production"),
     );
     assert_eq!(v2.version(), 2);
-    assert_eq!(v3.version(), 5);
+    assert_eq!(v3.version(), 6);
     assert_eq!(embedding.weight(), 12.0);
     let mut changed = 0;
     for (question, context) in fixture() {

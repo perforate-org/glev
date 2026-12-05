@@ -70,8 +70,8 @@ impl std::error::Error for HybridError {}
 /// shipped embedding (`experiments/static_embed/README.md`).
 pub const NONE_CARD_MARGIN: f64 = 0.1;
 
-/// The production route (`glev-hybrid` v5): the shipped student's distribution with the shipped
-/// static embedding (fine-tuned table, model version 3) as a tie-breaker, the frozen router's
+/// The production route (`glev-hybrid` v6): the shipped student's distribution with the shipped
+/// static embedding (fine-tuned table, model version 4) as a tie-breaker, the frozen router's
 /// confidence, and abstention when the question is nearer the "none of these" card than every
 /// operation card by more than [`NONE_CARD_MARGIN`].
 pub fn frozen_hybrid() -> Result<Hybrid<'static>, HybridError> {

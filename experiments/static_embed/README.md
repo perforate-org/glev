@@ -120,7 +120,7 @@ Paired against v3 (same student, same confidence, so abstention is unchanged), e
   blind/dev 86.4.
 - Cost: the table keeps its shape, scale and format, so the canister cost is unchanged.
 
-## More wordings and a "none of these" card (`glev-hybrid` v5, 2026-12-05)
+## More wordings and a "none of these" card (`glev-hybrid` v5, 2026-12-05, superseded by v6 below)
 
 Two changes on top of v4, trained in one run of `tune_table.py --none-card`:
 
@@ -172,3 +172,43 @@ Out-of-scope abstention (rule, threshold or none card), and in-scope questions a
 - The none card also helps ranking: the movie rows v4-with-more-wordings lost (2 of 10 on
   movie/test) come back.
 - Cost: one more card vector per context (cached like the others); the table format is unchanged.
+
+## Reach and shortest-path questions (`glev-hybrid` v6, 2026-12-05)
+
+The knowledge catalog (wild and knowledge suites) has two reach cards over different relationships
+(CITES, RELATED_TO) and a shortest-path card; every training catalog had one reach card and no path
+card. v5 sent "follow citations two levels" to the RELATED_TO reach card and shortest-path
+questions elsewhere. `path_reach_templates.json` holds 120 reach and 120 shortest-path templates
+(EN/JA) from LLM writers shown only the two operation definitions, with placeholders for the item,
+relationship, its plain word and the hop count. `tune_table.py --path-reach` fills the even ones
+over each training domain's catalog plus a second reach card over another relationship and a
+shortest-path card (`extended_context`); a reach question names one of the two relationships at
+random and targets that card. Everything else is v5's recipe (`w = 12`, margin 0.1, seed 7).
+
+Paired against v5 (exact McNemar; top-1 is the ranking, abstention aside):
+
+| slice | n | v5 | v6 | lost / gained | p |
+| --- | --: | --: | --: | --: | --: |
+| wild | 80 | 86.2 | 95.0 | 0 / 7 | 0.016 |
+| pooled/test | 673 | 97.0 | 97.8 | 2 / 7 | 0.18 |
+| pooled/dev | 516 | 96.3 | 94.4 | 13 / 3 | 0.021 |
+| blind/dev | 412 | 96.8 | 94.2 | 12 / 1 | 0.003 |
+| blind/test | 429 | 98.4 | 98.1 | 1 / 0 | 1 |
+
+- Gained: all five shortest-path wild questions and both "引用を N 段たどる" questions; one
+  knowledge/dev shortest-path question. Lost: one knowledge/dev citation-reach question ("no
+  deeper than…").
+- The blind/dev loss is mostly seed noise in v5's favour. Over seeds 7, 11 and 13, v5's recipe gives
+  blind/dev 96.8 / 94.4 / 95.9 and pooled/test 97.0 / 96.4 / 96.6; v6's gives 94.2 / 94.9 / 94.4
+  and 97.8 / 97.5 / 97.9 (wild 95.0 / 95.0 / 93.8 against 86.2 every time). The rows v6 loses on
+  every seed are short Japanese ones ("Xが好きな人に合うrecipes", "Xがテーマのtrials") that now go
+  to the access card; fewer path fills (1 instead of 3) did not change this.
+- Abstention is unchanged in effect: in-scope abstained 2.5% → 2.2% over all in-scope rows,
+  probe_dev 85.7 → 83.3, probe_test 88.1 → 88.1.
+
+Tried and not used: 600 more out-of-scope templates (four more writers). probe_dev / probe_test
+abstention rose to 97.6 / 95.2, but in-scope abstention doubled (2.5% → 5.5%; real Japanese
+questions such as "本文に X を含む文書" and "X を全文から拾いたい" up to 22%). Raising the margin to
+0.2, filling the new templates once, or dropping those that share catalog words (検索, 本文, read,
+search, …) brought it down only to 3.4–5.1%. Cue-free out-of-scope questions that still pass
+(about 12%) are left to the rule list and the threshold.
