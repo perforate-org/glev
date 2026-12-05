@@ -71,11 +71,14 @@ class Judge:
         self.requests = 0
         self.tokens = 0
         self.seconds = 0.0
+        self.offline = False
 
     def ask(self, state: str, questions: dict) -> dict:
         body = {"model": self.model, "state": state, "questions": questions}
         key = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         response = self.cache.get(key)
+        if response is None and self.offline:
+            raise KeyError(key)
         if response is None:
             started = time.monotonic()
             request = urllib.request.Request(
