@@ -26,6 +26,7 @@ tokenizer = ["dep:tokenizers"]
 glev-kernels-c = { path = "../../kernels/crates/c", optional = true }
 glev-kernels-pack = { path = "../../kernels/crates/pack" }
 glev-kernels-simd = { path = "../../kernels/crates/simd" }
+libm = "0.2.16"
 serde.workspace = true
 serde_json.workspace = true
 canbench-rs = { workspace = true, optional = true }

@@ -15,6 +15,7 @@ pub mod embedding;
 pub mod encoder;
 pub mod kernels;
 pub mod layer;
+pub mod math;
 pub mod model;
 pub mod pack;
 #[cfg(feature = "tokenizer")]
