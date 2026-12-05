@@ -722,9 +722,12 @@ impl Model {
                             second = tag;
                         }
                     }
-                    let total: f32 = scores.iter().map(|score| (score - best_score).exp()).sum();
+                    let total: f32 = scores
+                        .iter()
+                        .map(|score| crate::math::exp(score - best_score))
+                        .sum();
                     let best_probability = 1.0 / total;
-                    let second_probability = (second_score - best_score).exp() / total;
+                    let second_probability = crate::math::exp(second_score - best_score) / total;
                     let mut confidence = best_probability;
                     if threshold > 0.0
                         && best == 0

@@ -97,10 +97,12 @@ impl Workspace {
                 for token in 0..seq {
                     for pair in 0..shape.head_dim / 2 {
                         let theta = 1.0
-                            / shape
-                                .rope_theta
-                                .powf((2 * pair) as f32 / shape.head_dim as f32);
-                        table[token * (shape.head_dim / 2) + pair] = (token as f32 * theta).cos();
+                            / crate::math::powf(
+                                shape.rope_theta,
+                                (2 * pair) as f32 / shape.head_dim as f32,
+                            );
+                        table[token * (shape.head_dim / 2) + pair] =
+                            crate::math::cos(token as f32 * theta);
                     }
                 }
                 table
@@ -110,10 +112,12 @@ impl Workspace {
                 for token in 0..seq {
                     for pair in 0..shape.head_dim / 2 {
                         let theta = 1.0
-                            / shape
-                                .rope_theta
-                                .powf((2 * pair) as f32 / shape.head_dim as f32);
-                        table[token * (shape.head_dim / 2) + pair] = (token as f32 * theta).sin();
+                            / crate::math::powf(
+                                shape.rope_theta,
+                                (2 * pair) as f32 / shape.head_dim as f32,
+                            );
+                        table[token * (shape.head_dim / 2) + pair] =
+                            crate::math::sin(token as f32 * theta);
                     }
                 }
                 table

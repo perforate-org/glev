@@ -141,10 +141,10 @@ impl Rope {
         let mut sin = vec![0.0f32; seq * half];
         for token in 0..seq {
             for pair in 0..half {
-                let inverse = 1.0 / theta.powf((2 * pair) as f32 / head_dim as f32);
+                let inverse = 1.0 / crate::math::powf(theta, (2 * pair) as f32 / head_dim as f32);
                 let angle = token as f32 * inverse;
-                cos[token * half + pair] = angle.cos();
-                sin[token * half + pair] = angle.sin();
+                cos[token * half + pair] = crate::math::cos(angle);
+                sin[token * half + pair] = crate::math::sin(angle);
             }
         }
         Self { half, cos, sin }
@@ -177,7 +177,7 @@ pub(crate) fn softmax(row: &mut [f32]) {
         .fold(f32::NEG_INFINITY, |acc, value| acc.max(*value));
     let mut sum = 0.0;
     for value in row.iter_mut() {
-        *value = (*value - max).exp();
+        *value = crate::math::exp(*value - max);
         sum += *value;
     }
     for value in row.iter_mut() {

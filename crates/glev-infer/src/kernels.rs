@@ -178,7 +178,7 @@ pub fn layer_norm(row: &mut [f32], weight: &[f32], eps: f32) {
 /// GELU (tanh approximation, the activation used by ModernBERT).
 pub fn gelu(value: f32) -> f32 {
     let c = (2.0 / std::f32::consts::PI).sqrt();
-    0.5 * value * (1.0 + (c * (value + 0.044715 * value * value * value)).tanh())
+    0.5 * value * (1.0 + crate::math::tanh(c * (value + 0.044715 * value * value * value)))
 }
 
 /// Exact GELU, `x * Phi(x)` with the error function (PyTorch's default `nn.GELU()`).
@@ -200,7 +200,7 @@ pub fn erf(value: f32) -> f32 {
                         + t * (0.278_868_07
                             + t * (-1.135_203_98
                                 + t * (1.488_515_87 + t * (-0.822_152_23 + t * 0.170_872_77))))))));
-    let erfc = t * poly.exp();
+    let erfc = t * crate::math::exp_f64(poly);
     let result = if x >= 0.0 { 1.0 - erfc } else { erfc - 1.0 };
     result as f32
 }
@@ -212,7 +212,7 @@ pub fn softmax(row: &mut [f32]) {
         .fold(f32::NEG_INFINITY, |acc, value| acc.max(*value));
     let mut sum = 0.0;
     for value in row.iter_mut() {
-        *value = (*value - max).exp();
+        *value = crate::math::exp(*value - max);
         sum += *value;
     }
     let inv = 1.0 / sum;
@@ -221,8 +221,34 @@ pub fn softmax(row: &mut [f32]) {
     }
 }
 
-/// F32 dot product (wasm SIMD128 when available).
-fn dot_f32_scalar(left: &[f32], right: &[f32]) -> f32 {
+/// F32 dot product in the summation order of the wasm SIMD128 kernel: four lane accumulators
+/// over whole chunks, lanes added 0 + 1 + 2 + 3, then the tail in order. Native builds use it so
+/// that a client and the canister produce bit-identical results.
+#[cfg_attr(
+    all(target_arch = "wasm32", target_feature = "simd128"),
+    allow(dead_code)
+)]
+fn dot_f32_lanes(left: &[f32], right: &[f32]) -> f32 {
+    let len = left.len().min(right.len());
+    let chunks = len / 4;
+    let mut acc = [0.0f32; 4];
+    for (a, b) in left[..chunks * 4]
+        .chunks_exact(4)
+        .zip(right[..chunks * 4].chunks_exact(4))
+    {
+        for lane in 0..4 {
+            acc[lane] += a[lane] * b[lane];
+        }
+    }
+    let mut total = acc[0] + acc[1] + acc[2] + acc[3];
+    for index in chunks * 4..len {
+        total += left[index] * right[index];
+    }
+    total
+}
+
+/// Plain left-to-right dot product (the wasm kernel's order for rows outside a 4-row block).
+fn dot_f32_sequential(left: &[f32], right: &[f32]) -> f32 {
     left.iter().zip(right).map(|(a, b)| a * b).sum()
 }
 
@@ -256,7 +282,7 @@ pub fn dot_f32(left: &[f32], right: &[f32]) -> f32 {
     }
     #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
     {
-        dot_f32_scalar(left, right)
+        dot_f32_lanes(left, right)
     }
 }
 
@@ -331,22 +357,22 @@ pub fn gemv_f32_blocked(weights: &[f32], rows: usize, cols: usize, x: &[f32], ou
             row += 4;
         }
         while row < rows {
-            out[row] = weights[row * cols..(row + 1) * cols]
-                .iter()
-                .zip(x)
-                .map(|(w, v)| w * v)
-                .sum();
+            out[row] = dot_f32_sequential(&weights[row * cols..(row + 1) * cols], x);
             row += 1;
         }
     }
     #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
     {
+        // Same order as the wasm kernel: lane accumulation inside 4-row blocks, plain order for
+        // the leftover rows.
+        let blocked = rows - rows % 4;
         for row in 0..rows {
-            out[row] = weights[row * cols..(row + 1) * cols]
-                .iter()
-                .zip(x)
-                .map(|(w, v)| w * v)
-                .sum();
+            let weights = &weights[row * cols..(row + 1) * cols];
+            out[row] = if row < blocked {
+                dot_f32_lanes(weights, &x[..cols])
+            } else {
+                dot_f32_sequential(weights, x)
+            };
         }
     }
 }
@@ -826,5 +852,57 @@ mod tests {
             .collect();
         let right: Vec<i8> = (0..768).map(|i| ((i * 53 + 7) % 251 - 125) as i8).collect();
         assert_eq!(dot_i8(&left, &right), dot_scalar(&left, &right));
+    }
+
+    fn values(len: usize, seed: u32) -> Vec<f32> {
+        (0..len)
+            .map(|i| {
+                (((i as u32).wrapping_mul(2_654_435_761) ^ seed) % 20_011) as f32 / 977.0 - 10.0
+            })
+            .collect()
+    }
+
+    /// The wasm SIMD128 order written out: four lanes, lanes added in order, tail last.
+    fn lane_order(left: &[f32], right: &[f32]) -> f32 {
+        let mut lanes = [0.0f32; 4];
+        let whole = left.len() / 4 * 4;
+        for index in 0..whole {
+            lanes[index % 4] += left[index] * right[index];
+        }
+        let mut total = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+        for index in whole..left.len() {
+            total += left[index] * right[index];
+        }
+        total
+    }
+
+    #[test]
+    fn f32_dot_follows_the_simd_lane_order() {
+        for len in [1, 3, 4, 7, 64, 383, 384, 1152] {
+            let left = values(len, 1);
+            let right = values(len, 2);
+            assert_eq!(
+                dot_f32(&left, &right).to_bits(),
+                lane_order(&left, &right).to_bits()
+            );
+        }
+    }
+
+    #[test]
+    fn f32_gemv_uses_lanes_in_blocks_and_plain_order_for_leftover_rows() {
+        let (rows, cols) = (7, 389);
+        let weights = values(rows * cols, 3);
+        let x = values(cols, 4);
+        let mut out = vec![0.0; rows];
+        gemv_f32_blocked(&weights, rows, cols, &x, &mut out);
+        for (row, value) in out.iter().enumerate() {
+            let w = &weights[row * cols..(row + 1) * cols];
+            let expected = if row < 4 {
+                lane_order(w, &x)
+            } else {
+                w.iter().zip(&x).map(|(a, b)| a * b).sum()
+            };
+            assert_eq!(value.to_bits(), expected.to_bits(), "row {row}");
+        }
     }
 }
