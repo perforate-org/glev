@@ -53,3 +53,22 @@ that share a level do not pay for it twice (the per-query request counts still i
 requests, so they show the real cost). Metrics: Hit@1, page Hit@1, R@10 and nDCG@10 over MIRACL's
 graded judgements, judge requests, input tokens and seconds per query, and paired bootstrap 95%
 intervals against `--versus` (RRF by default).
+
+## Other datasets
+
+MIRACL in another language: the same commands with `--lang fr` and the `miracl-fr` subset.
+
+MLDR (whole Wikipedia articles judged as a whole): split each article into passages and score
+pages, not passages. BM25 runs on the unsplit subset, so it ranks whole documents as Gleaph does.
+
+```sh
+python3 -I experiments/decision_rag/build_pages.py --split \
+  --subset ../concorde/target/eval-datasets/mldr-en --out $D/data/mldr-en-pages
+# embed.py and hierarchy.py as above
+cargo run --release -p concorde-eval -- --scoring rank-bm25 --analyzer words --language en \
+  --trec ../glev/$D/bm25 ../concorde/target/eval-datasets/mldr-en
+python3 experiments/decision_rag/run.py --level page --passage-chars 300 ...
+```
+
+`run.py` also reports, for the tree strategies, the share of queries whose relevant page is still
+present after each level (cluster shortlist, kept clusters, page shortlist, kept pages).

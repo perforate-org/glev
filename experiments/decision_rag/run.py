@@ -122,7 +122,8 @@ def chunks(items: list, size: int) -> list[list]:
 
 
 class Corpus:
-    def __init__(self, data: Path, emb: Path) -> None:
+    def __init__(self, data: Path, emb: Path, passage_chars: int = PASSAGE_CHARS) -> None:
+        self.passage_chars = passage_chars
         # 1.4M passages: keep ids and byte offsets, read a passage's text only when the judge needs it.
         self.corpus = (data / "corpus.jsonl").open("rb")
         self.ids: list[str] = []
@@ -139,6 +140,7 @@ class Corpus:
         self.page_of = np.zeros(len(self.ids), dtype=np.int64)
         for p, page in enumerate(self.pages):
             self.page_of[page["start"] : page["end"]] = p
+        self.page_index = {page["page"]: p for p, page in enumerate(self.pages)}
         self.clusters = [json.loads(line) for line in (emb / "clusters.jsonl").open(encoding="utf-8")]
         self.passage_vectors = np.load(emb / "passages.npy", mmap_mode="r")  # float16, read in blocks
         self.page_vectors = np.load(emb / "pages.npy").astype(np.float32)
@@ -154,7 +156,7 @@ class Corpus:
 
     def passage_text(self, i: int) -> str:
         doc = self.doc(i)
-        text = doc["text"][:PASSAGE_CHARS]
+        text = doc["text"][: self.passage_chars]
         return f"({doc['title']}) {text}" if doc.get("title") else text
 
 
@@ -198,8 +200,23 @@ class Strategies:
         self.judge = judge
         self.args = args
         self._dense: dict[str, list[int]] = {}
+        self.page_level = args.level == "page"
+        self.gold_pages: set[int] = set()
+        self.trace: dict[str, bool] = {}
 
     def bm25(self, qid: str) -> list[int]:
+        if self.page_level:
+            # Documents were ranked whole; stand each page in by its passage closest to the query.
+            _, q = self._query(qid)
+            out = []
+            for d in self.bm25_run.get(qid, []):
+                p = self.c.page_index.get(d)
+                if p is None:
+                    continue
+                start, end = self.c.pages[p]["start"], self.c.pages[p]["end"]
+                sims = np.asarray(self.c.passage_vectors[start:end], dtype=np.float32) @ q
+                out.append(start + int(np.argmax(sims)))
+            return out
         return [self.c.index[d] for d in self.bm25_run.get(qid, []) if d in self.c.index]
 
     def dense(self, qid: str) -> list[int]:
@@ -207,7 +224,17 @@ class Strategies:
         if qid not in self._dense:
             v = self.c.passage_vectors
             scores = np.concatenate([np.asarray(v[s : s + 100000], dtype=np.float32) @ q for s in range(0, len(v), 100000)])
-            self._dense[qid] = top(scores, 100)
+            if self.page_level:
+                seen: set[int] = set()
+                ranked = []
+                for i in top(scores, 2000):
+                    p = int(self.c.page_of[i])
+                    if p not in seen:
+                        seen.add(p)
+                        ranked.append(i)
+                self._dense[qid] = ranked[:100]
+            else:
+                self._dense[qid] = top(scores, 100)
         return self._dense[qid]
 
     def rrf(self, qid: str) -> list[int]:
@@ -223,7 +250,9 @@ class Strategies:
         _, q = self._query(qid)
         clusters = top(self.c.centroids @ q, self.args.keep_clusters)
         pages = self._cluster_pages(clusters)
+        self.trace = {"in_clusters": bool(self.gold_pages & set(pages))}
         pages = [pages[i] for i in top(self.c.page_vectors[pages] @ q, self.args.keep_pages)]
+        self.trace["in_pages"] = bool(self.gold_pages & set(pages))
         passages = [i for p in pages for i in range(self.c.pages[p]["start"], self.c.pages[p]["end"])]
         sims = np.asarray(self.c.passage_vectors[np.array(passages)], dtype=np.float32) @ q
         return [passages[i] for i in np.argsort(-sims)]
@@ -253,6 +282,7 @@ class Strategies:
         query, q = self._query(qid)
         # Level 1: clusters.
         shortlist = top(self.c.centroids @ q, self.args.prefilter)
+        self.trace = {"in_cluster_shortlist": bool(self.gold_pages & set(self._cluster_pages(shortlist)))}
         probs = []
         for group in chunks(shortlist, self.args.per_request):
             probs += self.judge.score(query, "Candidates (each is a group of pages, listed by title)",
@@ -260,12 +290,15 @@ class Strategies:
         clusters = [shortlist[i] for i in sorted(range(len(shortlist)), key=lambda i: -probs[i])[: self.args.keep_clusters]]
         # Level 2: pages of the kept clusters.
         pages = self._cluster_pages(clusters)
+        self.trace["in_clusters"] = bool(self.gold_pages & set(pages))
         pages = [pages[i] for i in top(self.c.page_vectors[pages] @ q, self.args.prefilter)]
+        self.trace["in_page_shortlist"] = bool(self.gold_pages & set(pages))
         probs = []
         for group in chunks(pages, self.args.per_request):
             probs += self.judge.score(query, "Pages", [self.c.pages[p]["text"] for p in group], PAGE_Q)
         page_p = {p: pr for p, pr in zip(pages, probs)}
         kept = sorted(pages, key=lambda p: -page_p[p])[: self.args.keep_pages]
+        self.trace["in_pages"] = bool(self.gold_pages & set(kept))
         # Level 3: passages of the kept pages, more of them for the best pages.
         passages: list[int] = []
         for rank, p in enumerate(kept):
@@ -341,10 +374,13 @@ def main() -> None:
     parser.add_argument("--flat-candidates", type=int, default=50)
     parser.add_argument("--unjudged-page", type=float, default=0.5)
     parser.add_argument("--versus", default="rrf")
+    parser.add_argument("--passage-chars", type=int, default=PASSAGE_CHARS, help="passage text the judge reads")
+    parser.add_argument("--level", choices=["passage", "page"], default="passage",
+                        help="what the qrels judge: passages (MIRACL) or whole pages (MLDR)")
     parser.add_argument("--out", type=Path, default=Path("rows.jsonl"))
     args = parser.parse_args()
 
-    corpus = Corpus(args.data, args.emb)
+    corpus = Corpus(args.data, args.emb, args.passage_chars)
     qrels = load_qrels(args.data / "qrels" / "test.tsv")
     judged = sorted(q for q, rel in qrels.items() if any(g > 0 for g in rel.values()) and q in corpus.query_row)
     random.Random(args.seed).shuffle(judged)
@@ -356,12 +392,22 @@ def main() -> None:
     results: dict[str, list[dict]] = {n: [] for n in names}
     with args.out.open("w", encoding="utf-8") as out:
         for n, qid in enumerate(sample):
+            runner.gold_pages = {
+                corpus.page_index[d.split("#")[0]] for d, g in qrels[qid].items() if g > 0 and d.split("#")[0] in corpus.page_index
+            }
             for name in names:
                 before = (judge.requests, judge.tokens, judge.seconds) if judge else (0, 0, 0.0)
+                runner.trace = {}
                 ranked = [corpus.ids[i] for i in STRATEGIES[name](runner, qid)]
-                m = metrics(ranked, qrels[qid])
                 positives_pages = {d.split("#")[0] for d, g in qrels[qid].items() if g > 0}
+                if runner.page_level:
+                    pages_ranked = list(dict.fromkeys(d.split("#")[0] for d in ranked))
+                    m = metrics(pages_ranked, qrels[qid])
+                    ranked = pages_ranked
+                else:
+                    m = metrics(ranked, qrels[qid])
                 m["page_hit1"] = float(bool(ranked) and ranked[0].split("#")[0] in positives_pages)
+                m.update({f"trace_{k}": float(v) for k, v in runner.trace.items()})
                 if judge:
                     m["requests"] = judge.requests - before[0]
                     m["tokens"] = judge.tokens - before[1]
@@ -379,6 +425,16 @@ def main() -> None:
         mean = lambda k: sum(r.get(k, 0) for r in rows) / len(rows)
         print(f"| {name} | {mean('hit1'):.3f} | {mean('page_hit1'):.3f} | {mean('r10'):.3f} | {mean('ndcg10'):.3f} "
               f"| {mean('requests'):.1f} | {mean('tokens'):.0f} | {mean('seconds'):.1f} |")
+    traced = [n for n in names if any(k.startswith("trace_") for k in results[n][0])]
+    if traced:
+        print("\nWhere the tree keeps a relevant page (share of queries):\n")
+        keys = ["in_cluster_shortlist", "in_clusters", "in_page_shortlist", "in_pages"]
+        print("| strategy | " + " | ".join(keys) + " |")
+        print("|---|" + "---:|" * len(keys))
+        for name in traced:
+            rows = results[name]
+            cells = [f"{sum(r[f'trace_{k}'] for r in rows) / len(rows):.3f}" if f"trace_{k}" in rows[0] else "" for k in keys]
+            print(f"| {name} | " + " | ".join(cells) + " |")
     if args.versus in results:
         print(f"\nPaired bootstrap vs {args.versus} (mean diff [95% CI]):\n")
         print("| strategy | Hit@1 | nDCG@10 |")
