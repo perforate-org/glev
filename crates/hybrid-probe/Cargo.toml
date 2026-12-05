@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Measurement canister for the routing hybrid: artifact load and per-question instructions of hybrid v2 and v3"
+description = "Measurement canister for the routing hybrid: artifact load and per-question instructions of hybrid v2 and the production hybrid"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

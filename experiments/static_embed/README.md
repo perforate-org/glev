@@ -69,10 +69,53 @@ element operations, well under 0.1M wasm instructions. Card vectors must be cach
 dominated by the stock tokenizer; a hand-written WordPiece for `mrl` should be much cheaper (not
 measured).
 
-## Implemented (`glev-hybrid` v3)
+## Implemented (`glev-hybrid` v3, superseded by v4 below)
 
 `mrl@128`, `w = 6`, scripts-pruned rows, INT8 with one scale is shipped in `crates/glev-embed`
 and used by `glev_student::frozen_hybrid()`. Its top-1 equals this script's
 (`--dims 128 --quant int8-global --keep scripts`) on all 1,424 scored rows (smallest margin
 between the first two scores 0.0048), and `glev-eval --compare hybrid-v2 hybrid` reproduces the
 table above. `wordpiece_fixture.py` writes the tokenizer parity fixture.
+
+## Fine-tuned table (`glev-hybrid` v4, 2026-12-05)
+
+The pretrained table knows that "resembling" is close to "similar", but not which wordings select
+which operation card: on blind/dev, 20 of the 34 `similar` errors of v3 already had the expected
+card first by cosine (the student's log-probability outweighed `6·cos`), while `search` errors
+had it second or third by cosine too. `tune_table.py` trains the table rows themselves: for each
+training question, softmax over the context's cards of `20·cos(question, card)`, cross-entropy on
+the expected card (one epoch, Adam lr 0.3). Only rows of words in the training texts move (1,436
+of 75,512), so a wording learned on the five training domains carries to unseen domains and card
+texts through the rows it shares, which hashed n-grams cannot do.
+
+Data: the student's corpus plus `style_templates.json`, 710 templates (six operations × EN/JA,
+about 60 each) written for this by an LLM shown only the six operation definitions, never the
+fixture or the blind suite, with register, synonyms and structure varied on purpose. Before any
+measurement, the 10 templates whose wording overlaps known blind failures ("lookalikes", "along
+the lines of", "in the vein of", "reminiscent of", "same vibe", "fans of", "好きな人", "好きなら",
+"合う") were removed, so the blind numbers below do not credit leaked wordings. Even-numbered
+templates train (3 fillings over the training domains); odd-numbered ones are a style-held-out
+set used only to choose `w` (8 → 94.1, 16 → 95.9, 24 → 96.0, 40 → 95.7; v3 scores 87.3).
+
+Paired against v3 (same student, same confidence, so abstention is unchanged), exact McNemar:
+
+| slice | n | v3 | v4 | lost / gained | p |
+| --- | --: | --: | --: | --: | --: |
+| pooled/dev | 516 | 86.8 | 89.0 | 9 / 21 | 0.04 |
+| pooled/test | 673 | 95.0 | 96.7 | 4 / 16 | 0.01 |
+| blind/dev | 412 | 85.0 | 86.9 | 8 / 16 | 0.15 |
+| blind/test | 429 | 94.4 | 97.9 | 1 / 16 | <0.001 |
+| wild | 80 | 88.8 | 86.2 | 2 / 0 | 0.5 |
+| knowledge/test | 22 | 100 | 95.5 | 1 / 0 | 1 |
+
+- Seeds 7, 11, 13 of the same recipe give pooled/test 96.3–96.7 and blind/test 97.2–97.9.
+- Named failures: "along the lines of" 6/10 → 10/10, "…が好きな人に合う…" 2/11 → 3/11,
+  "Find lookalikes of" 0/12 → 1/12. In a trial with the 10 removed templates kept (not shipped,
+  since it would leak into the blind suite), "lookalikes" went to 8/12 and "好きな人に合う" to
+  11/11: a word is learned only if some training question contains it, so coverage of the
+  training wordings is what remains to grow.
+- The three wild/knowledge rows lost are fixed-depth citation questions ("…を3階層まで辿って")
+  now sent to the variable-length reach card of the same catalog.
+- Without the style templates (the student's corpus alone) the gain is small: pooled/test 95.3,
+  blind/dev 86.4.
+- Cost: the table keeps its shape, scale and format, so the canister cost is unchanged.

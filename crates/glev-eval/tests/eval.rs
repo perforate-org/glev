@@ -18,14 +18,14 @@ fn the_frozen_router_reproduces_its_baseline() {
     assert_reproduces(&report, include_str!("../baselines/general-router-v1.json"));
 }
 
-/// The production hybrid (v3, with the static embedding) and its predecessor reproduce their
+/// The production hybrid (v4, with the fine-tuned static embedding) and its predecessor reproduce their
 /// committed baselines.
 #[test]
 fn the_hybrids_reproduce_their_baselines() {
     let cases = default_cases().expect("cases");
     let thresholds = frozen_thresholds().expect("thresholds");
     let v3 = evaluate(&frozen_hybrid().expect("hybrid"), &cases, &thresholds).expect("report");
-    assert_reproduces(&v3, include_str!("../baselines/hybrid-v3.json"));
+    assert_reproduces(&v3, include_str!("../baselines/hybrid-v4.json"));
     let v2 = evaluate(&frozen_hybrid_v2().expect("hybrid"), &cases, &thresholds).expect("report");
     assert_reproduces(&v2, include_str!("../baselines/hybrid-v2.json"));
 }

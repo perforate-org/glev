@@ -2,16 +2,19 @@
 
 Static word embeddings for Gleaph routing: a hand-written BERT WordPiece tokenizer and an INT8
 token table. A text's vector is the mean of its tokens' rows (`[UNK]` and pruned rows skipped);
-question and card are compared by cosine. The hybrid route (`glev-student`, `glev-hybrid` v3)
+question and card are compared by cosine. The hybrid route (`glev-student`, `glev-hybrid` v4)
 ranks cards by `ln p_student + w · cos` and keeps the frozen router's confidence, so abstain
 thresholds keep their meaning.
 
 ## Shipped artifact
 
-`artifacts/mrl128-v1.bin` (11.4 MB, provenance in `artifacts/mrl128-v1.json`, attribution in
+`artifacts/mrl128-v2.bin` (11.4 MB, provenance in `artifacts/mrl128-v2.json`, attribution in
 `NOTICE`): `sentence-transformers/static-similarity-mrl-multilingual-v1` (Apache-2.0), first 128
 Matryoshka dimensions, 75,512 of 105,879 rows (Latin, kana, CJK pieces), INT8 with one scale,
-`w = 6`, plus the full 105,879-entry vocabulary. Loaded and verified by `frozen_embedding()`.
+plus the full 105,879-entry vocabulary (model version 1, `w = 6`, written by `glev-embed-export`);
+then 1,436 rows fine-tuned so that questions land nearest their operation's card
+(`experiments/static_embed/tune_table.py`, model version 2, `w = 16`). Loaded and verified by
+`frozen_embedding()`.
 
 Format `GLEVEMB1` (`src/artifact.rs`): magic, version, tokenizer spec version, vocabulary and row
 counts, dim, f32 scale, f32 weight, SHA-256 of the source `tokenizer.json`, the vocabulary sorted
@@ -22,8 +25,15 @@ the checksum and returns an error; it does not panic.
 M=<model dir>/0_StaticEmbedding
 cargo run --release -p glev-embed --bin glev-embed-export -- --tokenizer $M/tokenizer.json \
     --safetensors $M/model.safetensors --dim 128 --weight 6 --keep scripts \
-    --out crates/glev-embed/artifacts/mrl128-v1.bin
+    --out target/embed/mrl128-v1.bin
+cargo build --release -p glev-embed --example table_rows
+python3 experiments/teacher/build_corpus.py --out target/teacher/train-input.jsonl
+python3 experiments/static_embed/tune_table.py --corpus target/teacher/train-input.jsonl \
+    --base target/embed/mrl128-v1.bin --weight 16 --model-version 2 \
+    --out crates/glev-embed/artifacts/mrl128-v2.bin
 ```
+
+`tune_table.py` is deterministic (one thread, fixed seed) and reproduces the shipped SHA-256.
 
 ## Tokenizer parity
 

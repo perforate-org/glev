@@ -86,7 +86,8 @@ fn main() {
 
     let cases = cases();
     let native_v2 = glev_student::frozen_hybrid_v2().expect("v2");
-    let native_v3 = glev_student::frozen_hybrid().expect("v3");
+    let native_v3 = glev_student::frozen_hybrid().expect("production hybrid");
+    let production = native_v3.version();
     let (mut v2, mut v3, mut cold, mut tokens, mut questions) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut cards = Vec::<String>::new();
@@ -97,7 +98,10 @@ fn main() {
             .map(RoutingContext::operation_text)
             .filter(|text| !cards.contains(text))
             .collect::<Vec<_>>();
-        for (version, native, out) in [(2u32, &native_v2, &mut v2), (3, &native_v3, &mut v3)] {
+        for (version, native, out) in [
+            (2u32, &native_v2, &mut v2),
+            (production, &native_v3, &mut v3),
+        ] {
             let report = call(
                 &pic,
                 probe,
@@ -109,7 +113,7 @@ fn main() {
                 report.detail.starts_with(&format!("{chosen} ")),
                 "{question}"
             );
-            if version == 3 && !fresh.is_empty() {
+            if version == production && !fresh.is_empty() {
                 cold.push(report.instructions);
             } else {
                 out.push(report.instructions);
@@ -132,8 +136,8 @@ fn main() {
         "| per question | n | mean | min | median | p95 | max |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
     summary("hybrid v2 (route)", v2);
-    summary("hybrid v3 (route, cards cached)", v3);
-    summary("hybrid v3 (route, some card not cached yet)", cold);
+    summary("production hybrid (route, cards cached)", v3);
+    summary("production hybrid (route, some card not cached yet)", cold);
     summary("WordPiece of the question", tokens);
     summary("WordPiece + pooled vector of the question", questions);
     summary(
