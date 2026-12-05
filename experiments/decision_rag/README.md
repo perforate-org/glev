@@ -1,0 +1,55 @@
+# DecisionRAG prototype (offline)
+
+A first, offline measurement of DecisionRAG (arXiv 2610.35868: a decision model walks a
+hierarchy, judging the candidates of each level together in one context) on data Gleaph and
+Oleaph search. Nothing here ships; the numbers decide what Gleaph (inside one query call) and
+Oleaph (with a stronger model) should build.
+
+The question is split in two, because Gleaph cannot afford one of the two parts:
+
+- **Reading candidates together** needs a cross-encoder over ~50 candidates per level. bekko-a8m
+  costs about 3.2 billion instructions per layer at 512 tokens, so this does not fit the 5
+  billion budget of a composite query. `judge-flat` measures it without a tree.
+- **Walking the tree** can be done with vectors alone (precomputed cluster, page and passage
+  vectors and one query embedding). `dense-tree` measures it without a judge.
+
+`judge-tree` and `judge-tree+rrf` do both, the latter with the hybrid (RRF) top 20 mixed into
+the passage level as the paper does with dense candidates.
+
+## Data
+
+MIRACL-ja from concorde's evaluation sets. concorde keeps every judged passage plus random others,
+so most pages there have one passage and the many-passage pages are the judged ones; a tree over
+that would leak the judgements. `build_pages.py` keeps the same pages and queries and restores
+every passage of each page from the full corpus shards.
+
+Tree: clusters (spherical k-means over page vectors, described by the titles nearest the
+centroid; the same shape as the partitions of Gleaph's vector index) -> pages (title and the
+start of the first passage) -> passages.
+
+## Run (on the Mac: the judge and the embedding model need Hugging Face)
+
+```sh
+D=target/decision_rag
+python3 -I experiments/decision_rag/build_pages.py --lang ja \
+  --subset ../concorde/target/eval-datasets/miracl-ja \
+  --shards ../concorde/target/eval-datasets/.cache --out $D/data/miracl-ja-pages
+python3 experiments/decision_rag/embed.py --data $D/data/miracl-ja-pages \
+  --model target/bekko/model --device mps --out $D/emb/miracl-ja-pages
+python3 experiments/decision_rag/hierarchy.py --emb $D/emb/miracl-ja-pages --clusters 800
+# BM25 with Gleaph's default analyzer (top 100 per query), from the concorde checkout:
+cargo run --release -p concorde-eval -- --scoring rank-bm25 --analyzer words --language ja \
+  --trec ../glev/$D/bm25 ../glev/$D/data/miracl-ja-pages
+# The judge (Clef reads all questions of a request jointly; the prompt must fit -ub):
+llama-server -hf <clef gguf> --port 8080 -c 16384 -b 16384 -ub 16384
+python3 experiments/decision_rag/run.py --data $D/data/miracl-ja-pages --emb $D/emb/miracl-ja-pages \
+  --bm25 "$D/bm25/miracl-ja-pages.concorde_words_rank-bm25(k1=1.2,b=0.75).trec" \
+  --strategies bm25,dense,rrf,dense-tree,judge-flat,judge-tree,judge-tree+rrf \
+  --queries 200 --cache $D/judge-cache.jsonl --out $D/rows.jsonl
+```
+
+`run.py` caches every judge request by its body, so an interrupted run resumes and strategies
+that share a level do not pay for it twice (the per-query request counts still include cached
+requests, so they show the real cost). Metrics: Hit@1, page Hit@1, R@10 and nDCG@10 over MIRACL's
+graded judgements, judge requests, input tokens and seconds per query, and paired bootstrap 95%
+intervals against `--versus` (RRF by default).
