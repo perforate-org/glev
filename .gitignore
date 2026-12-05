@@ -2,3 +2,4 @@
 /artifacts/
 **/.canbench/
 **/*.log
+__pycache__/

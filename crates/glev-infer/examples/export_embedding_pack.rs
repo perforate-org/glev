@@ -253,18 +253,18 @@ fn run() -> Result<(), String> {
     let config = config_from_hf(&hf)?;
     let mut tensors = read_safetensors(&model_dir.join("model.safetensors"))?;
     let mut packed = Vec::new();
-    let mut take = |name: &str| {
+    let take = |tensors: &mut Tensors, name: &str| {
         tensors
             .remove(name)
             .ok_or_else(|| format!("model has no {name}"))
     };
-    let (shape, values) = take("embeddings.tok_embeddings.weight")?;
+    let (shape, values) = take(&mut tensors, "embeddings.tok_embeddings.weight")?;
     packed.push((
         "encoder.embeddings.tok_embeddings.weight".to_string(),
         quantized(table_precision, shape, &values)?,
     ));
     for name in ["embeddings.norm.weight", "final_norm.weight"] {
-        let (shape, values) = take(name)?;
+        let (shape, values) = take(&mut tensors, name)?;
         packed.push((format!("encoder.{name}"), f32_tensor(shape, &values)));
     }
     let layers = config["layers"].as_u64().unwrap_or(0);
@@ -274,19 +274,18 @@ fn run() -> Result<(), String> {
             if index == 0 && part == "attn_norm" {
                 continue; // nn.Identity in ModernBERT layer 0
             }
-            let (shape, values) = take(&name)?;
+            let (shape, values) = take(&mut tensors, &name)?;
             packed.push((format!("encoder.{name}"), f32_tensor(shape, &values)));
         }
         for part in ["attn.Wqkv", "attn.Wo", "mlp.Wi", "mlp.Wo"] {
             let name = format!("layers.{index}.{part}.weight");
-            let (shape, values) = take(&name)?;
+            let (shape, values) = take(&mut tensors, &name)?;
             packed.push((
                 format!("encoder.{name}"),
                 quantized(layer_precision, shape, &values)?,
             ));
         }
     }
-    drop(take);
     let leftover: Vec<&String> = tensors.keys().collect();
     if !leftover.is_empty() {
         return Err(format!("unexported tensors (a head?): {leftover:?}"));
