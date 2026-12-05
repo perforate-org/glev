@@ -1,9 +1,11 @@
 //! Write the stable-memory image the embedding canbench reads (see `src/bench_embedding.rs`):
-//! `GLEVEMB1`, u64 tokenizer length, u64 pack length (little endian), tokenizer JSON, pack.
+//! the layout of `glev_infer::assets`.
 //!
 //! ```text
 //! cargo run -p glev-infer --example embedding_bench_assets -- TOKENIZER.json PACK OUT.bin
 //! ```
+
+use glev_infer::assets::Layout;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -18,9 +20,11 @@ fn main() {
         })
     };
     let (tokenizer, pack) = (read(tokenizer), read(pack));
-    let mut image = b"GLEVEMB1".to_vec();
-    image.extend_from_slice(&(tokenizer.len() as u64).to_le_bytes());
-    image.extend_from_slice(&(pack.len() as u64).to_le_bytes());
+    let Some(layout) = Layout::new(tokenizer.len() as u64, pack.len() as u64) else {
+        eprintln!("image too large");
+        std::process::exit(1);
+    };
+    let mut image = layout.header().to_vec();
     image.extend_from_slice(&tokenizer);
     image.extend_from_slice(&pack);
     if let Err(error) = std::fs::write(out, &image) {

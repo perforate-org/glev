@@ -9,11 +9,10 @@ use std::hint::black_box;
 
 use canbench_rs::{bench, bench_fn, bench_scope};
 
+use crate::assets::{HEADER_LEN, Layout};
 use crate::embedding::EmbeddingModel;
 use crate::pack::Pack;
 use crate::text::TextEmbedder;
-
-const MAGIC: &[u8; 8] = b"GLEVEMB1";
 
 /// Deterministic getrandom backend for wasm32-unknown-unknown: the tokenizer's hash maps need no
 /// unpredictable entropy (see crates/tokenizer-probe).
@@ -28,26 +27,13 @@ unsafe extern "Rust" fn __getrandom_v03_custom(
     Ok(())
 }
 
-fn read_u64(offset: u64) -> u64 {
-    let mut bytes = [0u8; 8];
-    ic_cdk::stable::stable_read(offset, &mut bytes);
-    u64::from_le_bytes(bytes)
-}
-
 /// `(offset, length)` of the tokenizer JSON and of the pack in stable memory.
 fn layout() -> ((u64, usize), (u64, usize)) {
-    let mut magic = [0u8; 8];
-    ic_cdk::stable::stable_read(0, &mut magic);
-    assert_eq!(
-        &magic, MAGIC,
-        "stable memory does not hold the embedding bench assets"
-    );
-    let tokenizer_len = read_u64(8);
-    let pack_len = read_u64(16);
-    (
-        (24, tokenizer_len as usize),
-        (24 + tokenizer_len, pack_len as usize),
-    )
+    let mut header = [0u8; HEADER_LEN as usize];
+    ic_cdk::stable::stable_read(0, &mut header);
+    let layout = Layout::parse(&header).expect("stable memory holds the embedding assets");
+    let at = |(offset, len): (u64, u64)| (offset, len as usize);
+    (at(layout.tokenizer()), at(layout.pack()))
 }
 
 fn read_stable((offset, len): (u64, usize)) -> Vec<u8> {

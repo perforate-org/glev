@@ -10,6 +10,7 @@
 //! Run from this crate: `canbench bench_layer_l141`.
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
 
+pub mod assets;
 pub mod embedding;
 pub mod encoder;
 pub mod kernels;
