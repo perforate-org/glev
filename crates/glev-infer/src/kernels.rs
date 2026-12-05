@@ -230,19 +230,17 @@ pub fn softmax(row: &mut [f32]) {
 )]
 fn dot_f32_lanes(left: &[f32], right: &[f32]) -> f32 {
     let len = left.len().min(right.len());
-    let chunks = len / 4;
+    let (left_chunks, left_tail) = left[..len].as_chunks::<4>();
+    let (right_chunks, right_tail) = right[..len].as_chunks::<4>();
     let mut acc = [0.0f32; 4];
-    for (a, b) in left[..chunks * 4]
-        .chunks_exact(4)
-        .zip(right[..chunks * 4].chunks_exact(4))
-    {
+    for (a, b) in left_chunks.iter().zip(right_chunks) {
         for lane in 0..4 {
             acc[lane] += a[lane] * b[lane];
         }
     }
     let mut total = acc[0] + acc[1] + acc[2] + acc[3];
-    for index in chunks * 4..len {
-        total += left[index] * right[index];
+    for (a, b) in left_tail.iter().zip(right_tail) {
+        total += a * b;
     }
     total
 }
