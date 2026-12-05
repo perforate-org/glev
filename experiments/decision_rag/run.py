@@ -238,10 +238,42 @@ class Strategies:
         return self._dense[qid]
 
     def rrf(self, qid: str) -> list[int]:
+        if self.page_level:
+            # Fuse pages, not passages: a page's BM25 and dense stand-ins may be different passages.
+            stand_in: dict[int, int] = {}
+            rankings = []
+            for ranking in (self.bm25(qid), self.dense(qid)):
+                pages = []
+                for i in ranking:
+                    p = int(self.c.page_of[i])
+                    stand_in.setdefault(p, i)
+                    pages.append(p)
+                rankings.append(pages)
+            return [stand_in[p] for p in rrf(*rankings)][:100]
         return rrf(self.bm25(qid), self.dense(qid))[:100]
 
     def _query(self, qid: str) -> tuple[str, np.ndarray]:
-        return self.c.queries[qid], self.c.query_vectors[self.c.query_row[qid]]
+        self._current_q = self.c.query_vectors[self.c.query_row[qid]]
+        return self.c.queries[qid], self._current_q
+
+    def _text(self, i: int) -> str:
+        """What the judge reads for candidate passage i.
+
+        With `--level page --passages-per-page N`, a candidate stands for its whole page, so the
+        judge reads the page's N passages closest to the query (in page order), like the snippets
+        a search returns for a long document.
+        """
+        n = self.args.passages_per_page
+        if not self.page_level or n <= 1:
+            return self.c.passage_text(i)
+        page = self.c.pages[int(self.c.page_of[i])]
+        start, end = page["start"], page["end"]
+        sims = np.asarray(self.c.passage_vectors[start:end], dtype=np.float32) @ self._current_q
+        best = sorted(np.argsort(-sims)[:n].tolist())
+        docs = [self.c.doc(start + j) for j in best]
+        title = docs[0].get("title", "")
+        body = " … ".join(d["text"][: self.c.passage_chars] for d in docs)
+        return f"({title}) {body}" if title else body
 
     def _cluster_pages(self, clusters: list[int]) -> list[int]:
         return [p for c in clusters for p in self.c.clusters[c]["pages"]]
@@ -261,14 +293,14 @@ class Strategies:
         head = ranked[:FINAL_TOP]
         if len(head) < 2:
             return ranked
-        probabilities = self.judge.choose(query, [self.c.passage_text(i) for i in head])
+        probabilities = self.judge.choose(query, [self._text(i) for i in head])
         order = sorted(range(len(head)), key=lambda i: -probabilities[i])
         return [head[i] for i in order] + ranked[FINAL_TOP:]
 
     def _judge_passages(self, query: str, passages: list[int]) -> dict[int, float]:
         scores: dict[int, float] = {}
         for group in chunks(passages, self.args.per_request_passages):
-            for i, p in zip(group, self.judge.score(query, "Passages", [self.c.passage_text(i) for i in group], PASSAGE_Q)):
+            for i, p in zip(group, self.judge.score(query, "Passages", [self._text(i) for i in group], PASSAGE_Q)):
                 scores[i] = p
         return scores
 
@@ -375,6 +407,8 @@ def main() -> None:
     parser.add_argument("--unjudged-page", type=float, default=0.5)
     parser.add_argument("--versus", default="rrf")
     parser.add_argument("--passage-chars", type=int, default=PASSAGE_CHARS, help="passage text the judge reads")
+    parser.add_argument("--passages-per-page", type=int, default=1,
+                        help="with --level page: passages of a page the judge reads (closest to the query)")
     parser.add_argument("--level", choices=["passage", "page"], default="passage",
                         help="what the qrels judge: passages (MIRACL) or whole pages (MLDR)")
     parser.add_argument("--out", type=Path, default=Path("rows.jsonl"))
