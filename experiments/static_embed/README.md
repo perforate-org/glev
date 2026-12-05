@@ -77,7 +77,7 @@ and used by `glev_student::frozen_hybrid()`. Its top-1 equals this script's
 between the first two scores 0.0048), and `glev-eval --compare hybrid-v2 hybrid` reproduces the
 table above. `wordpiece_fixture.py` writes the tokenizer parity fixture.
 
-## Fine-tuned table (`glev-hybrid` v4, 2026-12-05)
+## Fine-tuned table (`glev-hybrid` v4, 2026-12-05, superseded by v5 below)
 
 The pretrained table knows that "resembling" is close to "similar", but not which wordings select
 which operation card: on blind/dev, 20 of the 34 `similar` errors of v3 already had the expected
@@ -119,3 +119,56 @@ Paired against v3 (same student, same confidence, so abstention is unchanged), e
 - Without the style templates (the student's corpus alone) the gain is small: pooled/test 95.3,
   blind/dev 86.4.
 - Cost: the table keeps its shape, scale and format, so the canister cost is unchanged.
+
+## More wordings and a "none of these" card (`glev-hybrid` v5, 2026-12-05)
+
+Two changes on top of v4, trained in one run of `tune_table.py --none-card`:
+
+- **More wordings.** Three more LLM writers, each given only the six operation definitions and a
+  persona (everyday users; professionals; terse queries and non-native speakers), added 1,440
+  templates to `style_templates.json` (2,150 in all). Unlike the first writer, they were given no
+  example synonyms; some of them wrote "lookalikes" and "along the lines of" on their own.
+- **A none card.** `oos_templates.json` holds 300 out-of-scope templates (EN/JA) about the
+  catalog's own items, from a fifth writer told only what the six operations can do. Every training
+  question is also scored against `NONE_CARD_TEXT`; out-of-scope ones must land nearest it. At
+  query time the hybrid abstains (`AbstainReason::OutOfScopeModel`) when the none card's cosine
+  beats every operation card's by more than `NONE_CARD_MARGIN = 0.1`.
+
+New evaluation: `crates/glev-eval/suites/oos-probe-v1.jsonl` (`experiments/general_routing/oos_probe.py`).
+The blind suite's near out-of-scope templates all contain a word of the rule's cue list, so the
+rule abstains on all of them. The probe has 24 hand-written templates with none of the cue words
+(popularity, stock, edits, merges, opinions, exports, chit-chat), filled over the blind domains:
+`probe_dev` (dev domains, even templates, 84 rows) and `probe_test` (test domains, odd templates,
+84 rows). Its templates were written before v5 and not shown to any writer.
+
+w = 12 is the best pooled/dev top-1 of 8, 12, 16 (94.0, 95.7, 95.5 with the new table before the
+none card). The margin 0.1 is the largest probe_dev abstention with at most 1.5 pt more in-scope
+abstention on pooled/dev (margins 0.1 / 0.05 / 0: probe_dev 85.7 / 90.5 / 94.0, extra in-scope
+abstention 1.3 / 1.7 / 3.0 pt).
+
+Paired against v4 (exact McNemar; top-1 is the ranking, abstention aside):
+
+| slice | n | v4 | v5 | lost / gained | p |
+| --- | --: | --: | --: | --: | --: |
+| pooled/dev | 516 | 88.8 | 96.3 | 2 / 41 | <0.001 |
+| pooled/test | 673 | 96.6 | 97.0 | 1 / 4 | 0.38 |
+| blind/dev | 412 | 86.9 | 96.8 | 0 / 41 | <0.001 |
+| blind/test | 429 | 97.9 | 98.4 | 0 / 2 | 0.5 |
+
+Out-of-scope abstention (rule, threshold or none card), and in-scope questions abstained on:
+
+| | v4 | v5 |
+| --- | --: | --: |
+| probe_dev | 72.6% | 85.7% |
+| probe_test | 77.4% | 88.1% |
+| in-scope abstained, pooled/dev | 5.3% | 6.6% |
+| in-scope abstained, pooled/test | 5.6% | 5.9% |
+| out-of-scope abstained, pooled/test (fixture and blind) | 98.4% | 100% |
+
+- Named failures: "Find lookalikes of" 0/12 in v3 → 8/12, "along the lines of" 10/10,
+  "…が好きな人に合う…" 11/11. "lookalikes", "along the lines of" and 「好きな人」 now appear in the training
+  wordings (written unprompted), so those rows no longer test unseen wordings; blind/test, whose
+  templates no writer saw, moved 97.9 → 98.4.
+- The none card also helps ranking: the movie rows v4-with-more-wordings lost (2 of 10 on
+  movie/test) come back.
+- Cost: one more card vector per context (cached like the others); the table format is unchanged.

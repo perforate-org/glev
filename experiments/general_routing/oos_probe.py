@@ -1,0 +1,91 @@
+"""Out-of-scope probe without the rule's cue words (`crates/glev-eval/suites/oos-probe-v1.jsonl`).
+
+The blind suite's near out-of-scope templates all contain a word from the hand-written cue list
+(`crates/glev-general-router/src/oos.rs`: "total", "translate", "average", 何件, 登録, ...), so the
+rule abstains on every one of them and they say nothing about the model's own abstention. These
+templates ask for things no read-only catalog card serves (popularity, stock, edits, merges,
+opinions, exports, chit-chat) about the blind domains' own items, with none of the cue words.
+
+Rows reuse the blind suite's domains and contexts, with suite `blind` and split `probe_dev` (the
+blind dev domains, even templates) or `probe_test` (test domains, odd templates), so the existing
+pooled slices are unchanged and the uncalibrated threshold applies.
+
+    python3 experiments/general_routing/oos_probe.py --out crates/glev-eval/suites/oos-probe-v1.jsonl
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+from pathlib import Path
+
+from blind_eval import DEV_DOMAINS, DOMAINS, _context, _fill
+
+TEMPLATES: tuple[tuple[str, str], ...] = (
+    ("en", "Which {noun} got the most clicks last month?"),
+    ("en", "Merge {a} and {b} into a single record."),
+    ("en", "Is {name} still in stock?"),
+    ("en", "Rate {name} on a scale from one to ten."),
+    ("en", "Why do people like {name} so much?"),
+    ("en", "Who last edited the entry for {name}?"),
+    ("en", "Send {name} to my colleague."),
+    ("en", "When was {name} put into the catalog?"),
+    ("en", "Print the {items} as a spreadsheet."),
+    ("en", "Tell me something funny about {name}."),
+    ("en", "Is {a} better than {b}?"),
+    ("en", "Mark {name} as a favourite."),
+    ("ja", "{name}の在庫はある？"),
+    ("ja", "{a}と{b}を一つにまとめて"),
+    ("ja", "{name}を10点満点で採点して"),
+    ("ja", "{name}はなぜ好かれているの？"),
+    ("ja", "{name}を最後に編集したのは誰？"),
+    ("ja", "{name}を同僚に送って"),
+    ("ja", "{name}がカタログに入ったのはいつ？"),
+    ("ja", "{a}と{b}はどっちが上？"),
+    ("ja", "{name}をお気に入りにして"),
+    ("ja", "{items}を表計算の形で出力して"),
+    ("ja", "{name}について面白い話をして"),
+    ("ja", "先月よく見られた{noun}は？"),
+)
+FILLS_PER_TEMPLATE = 2
+
+
+def generate(seed: int) -> list[dict]:
+    rows = []
+    for domain in DOMAINS:
+        dev = domain.name in DEV_DOMAINS
+        rng = random.Random(f"{seed}:{domain.name}:oos-probe")
+        # The blind suite's context for this domain (same seed and stream as blind_eval.py).
+        context = _context(domain, random.Random(f"7:{domain.name}:blind"))
+        for index, (lang, template) in enumerate(TEMPLATES):
+            if index % 2 != (0 if dev else 1):
+                continue
+            for _ in range(FILLS_PER_TEMPLATE):
+                rows.append({
+                    "suite": "blind", "split": "probe_dev" if dev else "probe_test",
+                    "domain": domain.name, "context": context,
+                    "question": template.format(**_fill(domain, rng)), "lang": lang,
+                    "expected_op": "none-of-these", "oos": True, "template": f"probe/{index}",
+                })
+    unique: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        unique.setdefault((row["domain"], row["question"]), row)
+    return list(unique.values())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--seed", type=int, default=11)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    rows = generate(args.seed)
+    with args.out.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    print(f"wrote {len(rows)} rows to {args.out}")
+
+
+if __name__ == "__main__":
+    main()

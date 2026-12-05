@@ -18,7 +18,8 @@ pub mod tokenize;
 pub use artifact::{Artifact, frozen_artifact, frozen_router};
 pub use context::{GraphSchema, OperationCard, ParameterSpec, RoutingContext};
 pub use decide::{
-    ROUTE_QUESTION_ID, RouteRequestError, RoutingState, answer_routing, route_request,
+    ROUTE_QUESTION_ID, RouteRequestError, RoutingState, answer_routing, answer_routing_with,
+    route_request,
 };
 pub use features::{FEATURE_NAMES, context_features};
 pub use model::{Router, softmax};

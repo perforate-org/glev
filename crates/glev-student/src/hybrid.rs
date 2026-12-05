@@ -9,10 +9,17 @@
 //! With a static embedding ([`Hybrid::with_embedding`]), the cards are ordered by
 //! `ln p_student + w · cos(question, card)` instead of `p_student` alone, `w` being the
 //! embedding artifact's weight; the confidence is unchanged.
+//!
+//! With a "none of these" card as well ([`Hybrid::with_none_card`]), the question is also compared
+//! with [`NONE_CARD_TEXT`], which the embedding was trained to place out-of-scope questions
+//! nearest (`experiments/static_embed/tune_table.py --none-card`). When its cosine exceeds every
+//! operation card's by more than the margin, the judgement abstains with
+//! [`AbstainReason::OutOfScopeModel`](glev_decide::AbstainReason::OutOfScopeModel); the ranking
+//! and the confidence are unchanged.
 
 use glev_decide::{DecideError, Decider, ModelVersion, Request, Response};
 use glev_general_router::{
-    Router, RoutingContext, RoutingState, answer_routing, context_features, softmax,
+    Router, RoutingContext, RoutingState, answer_routing_with, context_features, softmax,
 };
 
 use glev_embed::StaticEmbedding;
@@ -26,6 +33,11 @@ const TIE_STEP: f64 = 1e-12;
 /// Floor of the student probability under the logarithm (as the offline probe computed it).
 const PROBABILITY_FLOOR: f64 = 1e-12;
 
+/// The text of the "none of these" card the embedding is trained against (the same string as
+/// `NONE_CARD_TEXT` in `experiments/static_embed/tune_table.py`).
+pub const NONE_CARD_TEXT: &str =
+    "none-of-these. The request asks for something no operation of this catalog provides.";
+
 /// The model name hybrid answers carry.
 pub const HYBRID_MODEL: &str = "glev-hybrid";
 
@@ -35,6 +47,8 @@ pub struct Hybrid<'a> {
     student: &'a Student,
     router: &'a Router,
     embedding: Option<&'a StaticEmbedding>,
+    /// Abstain when `cos(question, none card)` exceeds every card's cosine by more than this.
+    none_margin: Option<f64>,
 }
 
 /// Orders `(id, probability)` by descending probability, ties by id.
@@ -55,6 +69,7 @@ impl<'a> Hybrid<'a> {
             student,
             router,
             embedding: None,
+            none_margin: None,
         }
     }
 
@@ -68,12 +83,22 @@ impl<'a> Hybrid<'a> {
             student,
             router,
             embedding: Some(embedding),
+            none_margin: None,
+        }
+    }
+
+    /// Also abstains when the question is nearer [`NONE_CARD_TEXT`] than every operation card by
+    /// more than `margin` (cosine). Has no effect without an embedding.
+    pub fn with_none_card(self, margin: f64) -> Self {
+        Self {
+            none_margin: Some(margin),
+            ..self
         }
     }
 
     /// The version answers carry: the student's version plus one (so it never equals a frozen
-    /// router version, 1), plus the embedding's version when there is one (`glev-hybrid` v4 for
-    /// student v1 with embedding v2).
+    /// router version, 1), plus the embedding's version when there is one (`glev-hybrid` v5 for
+    /// student v1 with embedding v3).
     pub fn version(&self) -> u32 {
         self.student
             .model_version()
@@ -82,32 +107,50 @@ impl<'a> Hybrid<'a> {
     }
 
     /// The score each card is ranked by: the student's probability, or with an embedding
-    /// `ln p + w · cos` (the softmax of it ranks the same way).
+    /// `ln p + w · cos` (the softmax of it ranks the same way); and whether the none card wins.
     fn ranking_scores(
         &self,
         question: &str,
         context: &RoutingContext,
         student: Vec<f64>,
-    ) -> Vec<f64> {
+    ) -> (Vec<f64>, bool) {
         let Some(embedding) = self.embedding else {
-            return student;
+            return (student, false);
         };
         let weight = f64::from(embedding.weight());
-        let texts = context.operations.iter().map(card_text).collect::<Vec<_>>();
-        let cosines = embedding.cosines(question, texts.iter().map(String::as_str));
-        student
+        let mut texts = context.operations.iter().map(card_text).collect::<Vec<_>>();
+        if self.none_margin.is_some() {
+            texts.push(NONE_CARD_TEXT.to_owned());
+        }
+        let mut cosines = embedding.cosines(question, texts.iter().map(String::as_str));
+        let none_wins = match self.none_margin {
+            Some(margin) => cosines
+                .pop()
+                .is_some_and(|none| cosines.iter().all(|cosine| none - cosine > margin)),
+            None => false,
+        };
+        let scores = student
             .into_iter()
             .zip(cosines)
             .map(|(probability, cosine)| probability.max(PROBABILITY_FLOOR).ln() + weight * cosine)
-            .collect()
+            .collect();
+        (scores, none_wins)
     }
 
     /// The frozen router's probabilities, largest first, assigned to the cards in the ranking's
     /// order. Returned in card order. The card features are computed once for both models.
     pub fn probabilities(&self, question: &str, context: &RoutingContext) -> Vec<(String, f64)> {
+        self.route(question, context).0
+    }
+
+    /// [`Hybrid::probabilities`] and whether the model abstains because the question is nearer
+    /// the none card than every operation card (always `false` without
+    /// [`Hybrid::with_none_card`]). Callers that apply the rule and the threshold themselves
+    /// must also abstain on this.
+    pub fn route(&self, question: &str, context: &RoutingContext) -> (Vec<(String, f64)>, bool) {
         let (ids, vectors) = context_features(question, context);
         let student = softmax(&self.student.logits(question, context, &vectors));
-        let scores = self.ranking_scores(question, context, student);
+        let (scores, none_wins) = self.ranking_scores(question, context, student);
         let order = ranked(ids.iter().cloned().zip(scores).collect());
         let frozen = vectors
             .iter()
@@ -129,11 +172,12 @@ impl<'a> Hybrid<'a> {
             .zip(confidence)
             .map(|((id, _), probability)| (id, probability))
             .collect::<Vec<_>>();
-        context
+        let probabilities = context
             .operations
             .iter()
             .filter_map(|card| assigned.iter().find(|(id, _)| *id == card.id).cloned())
-            .collect()
+            .collect();
+        (probabilities, none_wins)
     }
 
     /// The cards from most to least likely and the top probability, like [`Router::predict`].
@@ -152,8 +196,8 @@ impl Decider for Hybrid<'_> {
     }
 
     fn decide(&self, request: &Request<RoutingState>) -> Result<Response, DecideError> {
-        answer_routing(Decider::model(self), request, |question, context| {
-            self.probabilities(question, context)
+        answer_routing_with(Decider::model(self), request, |question, context| {
+            self.route(question, context)
         })
     }
 }
