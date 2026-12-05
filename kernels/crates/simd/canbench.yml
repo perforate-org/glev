@@ -1,2 +1,2 @@
 build_cmd: "CARGO_TARGET_DIR=../../target/canbench-kernels cargo build --release --target wasm32-unknown-unknown --features canbench,c-kernel"
-wasm_path: "../../target/canbench-kernels/wasm32-unknown-unknown/release/gleaph_kernels_simd.wasm"
+wasm_path: "../../target/canbench-kernels/wasm32-unknown-unknown/release/glev_kernels_simd.wasm"

@@ -163,3 +163,82 @@ fn bench_c_gemv8x4_2304x768() -> canbench_rs::BenchResult {
         black_box(out[0]);
     })
 }
+
+/// The Rust `simd128` 4-token kernel at the same shape. Checks it against the scalar reference
+/// first, so a canbench run also proves the wasm kernel bit-identical.
+#[bench(raw)]
+fn bench_gemv4_tiled_2304x768() -> canbench_rs::BenchResult {
+    let fixture = black_box(fixture());
+    let rows = 2304usize;
+    let cols = 768usize;
+    let packed = glev_kernels_pack::pack_rows_4(&fixture.values, rows, cols);
+    let mut x = vec![0i8; 4 * cols];
+    for (t, row) in x.chunks_mut(cols).enumerate() {
+        for (c, v) in row.iter_mut().enumerate() {
+            *v = fixture.x[(c + t * 97) % cols];
+        }
+    }
+    let x_scales = black_box(vec![0.5f32, 0.25, 0.125, 1.0]);
+    let mut expected = vec![0f32; 4 * rows];
+    crate::gemv::gemv4_tiled_reference(
+        &packed,
+        &fixture.scales,
+        &x,
+        &x_scales,
+        &mut expected,
+        rows,
+        cols,
+    );
+    let mut out = vec![0f32; 4 * rows];
+    crate::gemv::gemv4_tiled(
+        &packed,
+        &fixture.scales,
+        &x,
+        &x_scales,
+        &mut out,
+        rows,
+        cols,
+    );
+    assert!(
+        out.iter()
+            .zip(&expected)
+            .all(|(a, b)| a.to_bits() == b.to_bits()),
+        "gemv4_tiled differs from the reference"
+    );
+    canbench_rs::bench_fn(move || {
+        crate::gemv::gemv4_tiled(
+            &packed,
+            &fixture.scales,
+            &x,
+            &x_scales,
+            &mut out,
+            rows,
+            cols,
+        );
+        black_box(out[0]);
+    })
+}
+
+/// The scalar reference at the same shape, for comparison.
+#[bench(raw)]
+fn bench_gemv4_tiled_reference_2304x768() -> canbench_rs::BenchResult {
+    let fixture = black_box(fixture());
+    let rows = 2304usize;
+    let cols = 768usize;
+    let packed = glev_kernels_pack::pack_rows_4(&fixture.values, rows, cols);
+    let x = fixture.x.repeat(4);
+    let x_scales = black_box(vec![0.5f32; 4]);
+    let mut out = vec![0f32; 4 * rows];
+    canbench_rs::bench_fn(move || {
+        crate::gemv::gemv4_tiled_reference(
+            &packed,
+            &fixture.scales,
+            &x,
+            &x_scales,
+            &mut out,
+            rows,
+            cols,
+        );
+        black_box(out[0]);
+    })
+}
