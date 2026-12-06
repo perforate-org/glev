@@ -208,9 +208,9 @@ fn attention_scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32])
 fn attention_scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32]) {
     let dim = query.len();
     let (query_chunks, query_tail) = query.as_chunks::<4>();
-    let mut score_groups = scores.chunks_exact_mut(4);
-    let mut key_groups = keys.chunks_exact(4 * dim);
-    for (group, rows) in (&mut score_groups).zip(&mut key_groups) {
+    let (score_groups, score_rest) = scores.as_chunks_mut::<4>();
+    let grouped = score_groups.len();
+    for (group, rows) in score_groups.iter_mut().zip(keys.chunks_exact(4 * dim)) {
         let mut acc = [[0.0f32; 4]; 4];
         let mut key_rows = rows.chunks_exact(dim).map(|row| row.as_chunks::<4>().0);
         let (Some(k0), Some(k1), Some(k2), Some(k3)) = (
@@ -237,11 +237,8 @@ fn attention_scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32])
             *score = total * scale;
         }
     }
-    for (score, key) in score_groups
-        .into_remainder()
-        .iter_mut()
-        .zip(key_groups.remainder().chunks_exact(dim))
-    {
+    let rest_keys = keys.get(grouped * 4 * dim..).unwrap_or_default();
+    for (score, key) in score_rest.iter_mut().zip(rest_keys.chunks_exact(dim)) {
         *score = dot_f32(query, key) * scale;
     }
 }
