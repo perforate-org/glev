@@ -8,7 +8,9 @@
 
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 use crate::kernels::axpy;
-use crate::kernels::{dot_f32, gelu, gelu_erf, gemv_f32_blocked, layer_norm, quantize_row};
+#[cfg(any(test, not(target_arch = "aarch64")))]
+use crate::kernels::dot_f32;
+use crate::kernels::{gelu, gelu_erf, gemv_f32_blocked, layer_norm, quantize_row};
 use crate::tiled_gemv::PackedDense;
 
 /// Tokens per projection tile (the packed GEMV kernel's batch).
@@ -177,16 +179,57 @@ impl Rope {
 /// In-place softmax (divides by the sum; the routing model's validated variant).
 #[inline]
 pub(crate) fn softmax(row: &mut [f32]) {
+    exp_shifted(row);
+    let mut sum = 0.0;
+    for value in row.iter() {
+        sum += *value;
+    }
+    divide(row, sum);
+}
+
+/// The first half of [`softmax`]: `row[i] = exp(row[i] - max(row))`.
+#[inline]
+fn exp_shifted(row: &mut [f32]) {
     let max = row
         .iter()
         .fold(f32::NEG_INFINITY, |acc, value| acc.max(*value));
-    let mut sum = 0.0;
     for value in row.iter_mut() {
-        *value = crate::math::exp(*value - max);
-        sum += *value;
+        *value -= max;
     }
+    crate::math::exp_in_place(row);
+}
+
+#[inline]
+fn divide(row: &mut [f32], sum: f32) {
     for value in row.iter_mut() {
         *value /= sum;
+    }
+}
+
+/// [`softmax`] on four rows, bit-identical to calling it on each. Each row's sum still adds its
+/// values in order from zero, but the four sums are interleaved, so they do not wait on each
+/// other's additions.
+#[cfg(target_arch = "aarch64")]
+#[inline]
+fn softmax4(rows: [&mut [f32]; 4]) {
+    let mut rows = rows;
+    for row in rows.iter_mut() {
+        exp_shifted(row);
+    }
+    let shortest = rows.iter().map(|row| row.len()).min().unwrap_or(0);
+    let mut sums = [0.0f32; 4];
+    for index in 0..shortest {
+        for (sum, row) in sums.iter_mut().zip(&rows) {
+            *sum += row[index];
+        }
+    }
+    for (sum, row) in sums.iter_mut().zip(&rows) {
+        for value in &row[shortest..] {
+            *sum += *value;
+        }
+    }
+    for (row, sum) in rows.iter_mut().zip(sums) {
+        divide(row, sum);
     }
 }
 
@@ -199,13 +242,27 @@ fn attention_scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32])
     }
 }
 
-/// Host version of the score loop: four keys at a time with independent accumulators, so the
-/// additions of one dot product no longer wait on each other. Each dot keeps
-/// [`dot_f32`]'s order (four lane sums over whole chunks, lanes added 0 + 1 + 2 + 3, then the
-/// tail), so the scores are bit-identical to the canister's.
-#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+/// aarch64 host version of the score loop: see [`neon_attention::scores`].
+#[cfg(target_arch = "aarch64")]
 #[inline]
 fn attention_scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32]) {
+    // SAFETY: NEON is part of the aarch64 baseline.
+    unsafe { neon_attention::scores(query, keys, scale, scores) }
+}
+
+/// Portable host version of the score loop: four keys at a time with independent accumulators,
+/// so the additions of one dot product no longer wait on each other. Each dot keeps
+/// [`dot_f32`]'s order (four lane sums over whole chunks, lanes added 0 + 1 + 2 + 3, then the
+/// tail), so the scores are bit-identical to the canister's.
+#[cfg(any(
+    test,
+    not(any(
+        target_arch = "aarch64",
+        all(target_arch = "wasm32", target_feature = "simd128")
+    ))
+))]
+#[cfg_attr(not(test), inline)]
+fn attention_scores_portable(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32]) {
     let dim = query.len();
     let (query_chunks, query_tail) = query.as_chunks::<4>();
     let (score_groups, score_rest) = scores.as_chunks_mut::<4>();
@@ -253,12 +310,26 @@ fn attention_values(weights: &[f32], values: &[f32], out: &mut [f32]) {
     }
 }
 
-/// Host version of the value loop: sixteen output columns stay in registers across all keys.
-/// Every column still adds `weight * value` key by key from zero, as [`axpy`] does, so the result
-/// is bit-identical to the canister's.
-#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+/// aarch64 host version of the value loop: see [`neon_attention::values`].
+#[cfg(target_arch = "aarch64")]
 #[inline]
 fn attention_values(weights: &[f32], values: &[f32], out: &mut [f32]) {
+    // SAFETY: NEON is part of the aarch64 baseline.
+    unsafe { neon_attention::values(weights, values, out) }
+}
+
+/// Portable host version of the value loop: sixteen output columns stay in registers across all
+/// keys. Every column still adds `weight * value` key by key from zero, as [`axpy`] does, so the
+/// result is bit-identical to the canister's.
+#[cfg(any(
+    test,
+    not(any(
+        target_arch = "aarch64",
+        all(target_arch = "wasm32", target_feature = "simd128")
+    ))
+))]
+#[cfg_attr(not(test), inline)]
+fn attention_values_portable(weights: &[f32], values: &[f32], out: &mut [f32]) {
     const COLUMNS: usize = 16;
     let dim = out.len();
     let mut start = 0;
@@ -273,6 +344,477 @@ fn attention_values(weights: &[f32], values: &[f32], out: &mut [f32]) {
         chunk.copy_from_slice(&acc[..width]);
         start += width;
     }
+}
+
+#[cfg(not(any(
+    target_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
+)))]
+use {
+    attention_scores_portable as attention_scores, attention_values_portable as attention_values,
+};
+
+/// The attention loops with explicit NEON vectors (`vmulq_f32` then `vaddq_f32`, never a fused
+/// multiply-add), so every score and every output element is bit-identical to the canister's
+/// [`dot_f32`] and [`axpy`].
+#[cfg(target_arch = "aarch64")]
+mod neon_attention {
+    use std::arch::aarch64::*;
+
+    use crate::kernels::dot_f32;
+
+    /// Keys scored together: one accumulator vector each, enough independent additions to keep
+    /// every floating-point pipe busy.
+    const KEYS: usize = 16;
+    /// Output vectors kept in registers by the value loop (64 columns).
+    const VECTORS: usize = 16;
+
+    /// `scores[key] = dot(query, keys[key]) * scale`. Each dot sums four lanes over the whole
+    /// chunks of four, adds the lanes 0 + 1 + 2 + 3 (four keys at once after a transpose), then
+    /// the tail elements in order, exactly as [`dot_f32`] does.
+    ///
+    /// # Safety
+    /// NEON is available (aarch64 baseline). `keys` holds `scores.len()` rows of `query.len()`.
+    #[inline]
+    pub(super) unsafe fn scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32]) {
+        let dim = query.len();
+        assert!(
+            keys.len() >= scores.len() * dim,
+            "attention keys are too short"
+        );
+        let count = scores.len();
+        let mut key = 0;
+        // SAFETY: every row read is below `count * dim <= keys.len()`.
+        unsafe {
+            while key + KEYS <= count {
+                group::<KEYS>(
+                    query,
+                    keys.as_ptr().add(key * dim),
+                    scale,
+                    &mut scores[key..],
+                );
+                key += KEYS;
+            }
+            while key + 4 <= count {
+                group::<4>(
+                    query,
+                    keys.as_ptr().add(key * dim),
+                    scale,
+                    &mut scores[key..],
+                );
+                key += 4;
+            }
+        }
+        for (score, row) in scores[key..]
+            .iter_mut()
+            .zip(keys[key * dim..].chunks_exact(dim))
+        {
+            *score = dot_f32(query, row) * scale;
+        }
+    }
+
+    /// Scores `N` (a multiple of four) consecutive key rows starting at `rows`.
+    ///
+    /// # Safety
+    /// `rows` points at `N` readable rows of `query.len()` floats and `out` has `N` slots.
+    #[inline(always)]
+    unsafe fn group<const N: usize>(query: &[f32], rows: *const f32, scale: f32, out: &mut [f32]) {
+        let dim = query.len();
+        let chunks = dim / 4;
+        // SAFETY: loads stay inside the caller's rows and `query`; stores inside `out[..N]`.
+        unsafe {
+            let mut acc = [vdupq_n_f32(0.0); N];
+            for chunk in 0..chunks {
+                let q = vld1q_f32(query.as_ptr().add(chunk * 4));
+                for (index, acc) in acc.iter_mut().enumerate() {
+                    let k = vld1q_f32(rows.add(index * dim + chunk * 4));
+                    *acc = vaddq_f32(*acc, vmulq_f32(q, k));
+                }
+            }
+            for (four, acc) in acc.as_chunks::<4>().0.iter().enumerate() {
+                finish4(
+                    lane_sums(acc),
+                    query,
+                    rows.add(four * 4 * dim),
+                    scale,
+                    out.as_mut_ptr().add(four * 4),
+                );
+            }
+        }
+    }
+
+    /// `out = sum over keys of weights[key] * values[key]`: every output element starts at zero
+    /// and adds `weight * value` key by key, as [`axpy`](crate::kernels::axpy) does, with up to
+    /// 64 columns held in registers across all keys.
+    ///
+    /// # Safety
+    /// NEON is available (aarch64 baseline). `values` holds `weights.len()` rows of `out.len()`.
+    #[inline]
+    pub(super) unsafe fn values(weights: &[f32], values: &[f32], out: &mut [f32]) {
+        let dim = out.len();
+        assert!(
+            values.len() >= weights.len() * dim,
+            "attention values are too short"
+        );
+        let mut column = 0;
+        // SAFETY: every column block read lies inside its row of `values`, every store in `out`.
+        unsafe {
+            while column + 4 * VECTORS <= dim {
+                block::<VECTORS>(
+                    weights,
+                    values.as_ptr().add(column),
+                    dim,
+                    out.as_mut_ptr().add(column),
+                );
+                column += 4 * VECTORS;
+            }
+            while column + 16 <= dim {
+                block::<4>(
+                    weights,
+                    values.as_ptr().add(column),
+                    dim,
+                    out.as_mut_ptr().add(column),
+                );
+                column += 16;
+            }
+            while column + 4 <= dim {
+                block::<1>(
+                    weights,
+                    values.as_ptr().add(column),
+                    dim,
+                    out.as_mut_ptr().add(column),
+                );
+                column += 4;
+            }
+        }
+        for column in column..dim {
+            let mut acc = 0.0f32;
+            for (weight, row) in weights.iter().zip(values.chunks_exact(dim)) {
+                acc += weight * row[column];
+            }
+            out[column] = acc;
+        }
+    }
+
+    /// Lane `j` of the result is `((acc[j][0] + acc[j][1]) + acc[j][2]) + acc[j][3]`: the lane
+    /// sums of four dot products, in [`dot_f32`]'s order, after a 4 x 4 transpose.
+    ///
+    /// # Safety
+    /// NEON is available.
+    #[inline(always)]
+    unsafe fn lane_sums(acc: &[float32x4_t; 4]) -> float32x4_t {
+        // SAFETY: register operations only.
+        unsafe {
+            let t0 = vreinterpretq_f64_f32(vtrn1q_f32(acc[0], acc[1]));
+            let t1 = vreinterpretq_f64_f32(vtrn2q_f32(acc[0], acc[1]));
+            let t2 = vreinterpretq_f64_f32(vtrn1q_f32(acc[2], acc[3]));
+            let t3 = vreinterpretq_f64_f32(vtrn2q_f32(acc[2], acc[3]));
+            let lane0 = vreinterpretq_f32_f64(vzip1q_f64(t0, t2));
+            let lane1 = vreinterpretq_f32_f64(vzip1q_f64(t1, t3));
+            let lane2 = vreinterpretq_f32_f64(vzip2q_f64(t0, t2));
+            let lane3 = vreinterpretq_f32_f64(vzip2q_f64(t1, t3));
+            vaddq_f32(vaddq_f32(vaddq_f32(lane0, lane1), lane2), lane3)
+        }
+    }
+
+    /// Finishes four dot products of `query` with the rows at `rows` (stride `query.len()`):
+    /// adds the tail elements after the lane sums, as [`dot_f32`] does, then scales.
+    ///
+    /// # Safety
+    /// NEON is available, `rows` points at four rows and `out` at four writable floats.
+    #[inline(always)]
+    unsafe fn finish4(
+        mut total: float32x4_t,
+        query: &[f32],
+        rows: *const f32,
+        scale: f32,
+        out: *mut f32,
+    ) {
+        let dim = query.len();
+        let tail = dim / 4 * 4;
+        // SAFETY: the caller's bounds.
+        unsafe {
+            if tail < dim {
+                let mut totals = [0.0f32; 4];
+                vst1q_f32(totals.as_mut_ptr(), total);
+                for (index, total) in totals.iter_mut().enumerate() {
+                    let row = rows.add(index * dim);
+                    for (column, q) in query.iter().enumerate().skip(tail) {
+                        *total += q * *row.add(column);
+                    }
+                }
+                total = vld1q_f32(totals.as_ptr());
+            }
+            vst1q_f32(out, vmulq_f32(total, vdupq_n_f32(scale)));
+        }
+    }
+
+    /// Four queries at once: `queries` is `[4][dim]`, `keys` `[n][dim]` and `out` `[4][n]`, with
+    /// `out[j][key] = dot(queries[j], keys[key]) * scale` bit-identical to [`dot_f32`]. A tile of
+    /// four queries by four keys loads each key chunk once for all four queries.
+    ///
+    /// # Safety
+    /// NEON is available (aarch64 baseline).
+    #[inline]
+    pub(super) unsafe fn scores4(queries: &[f32], keys: &[f32], scale: f32, out: &mut [f32]) {
+        let dim = queries.len() / 4;
+        let count = out.len() / 4;
+        assert!(
+            queries.len() == 4 * dim && out.len() == 4 * count && keys.len() >= count * dim,
+            "attention tile shapes do not match"
+        );
+        let chunks = dim / 4;
+        let q = queries.as_ptr();
+        let mut key = 0;
+        // SAFETY: loads stay in `queries` and the first `count` rows of `keys`; stores in `out`.
+        unsafe {
+            while key + 4 <= count {
+                let rows = keys.as_ptr().add(key * dim);
+                let mut acc = [[vdupq_n_f32(0.0); 4]; 4];
+                for chunk in 0..chunks {
+                    let k: [float32x4_t; 4] =
+                        std::array::from_fn(|index| vld1q_f32(rows.add(index * dim + chunk * 4)));
+                    for (query, acc) in acc.iter_mut().enumerate() {
+                        let qv = vld1q_f32(q.add(query * dim + chunk * 4));
+                        for (acc, k) in acc.iter_mut().zip(&k) {
+                            *acc = vaddq_f32(*acc, vmulq_f32(qv, *k));
+                        }
+                    }
+                }
+                for (query, acc) in acc.iter().enumerate() {
+                    finish4(
+                        lane_sums(acc),
+                        &queries[query * dim..(query + 1) * dim],
+                        rows,
+                        scale,
+                        out.as_mut_ptr().add(query * count + key),
+                    );
+                }
+                key += 4;
+            }
+        }
+        for key in key..count {
+            let row = &keys[key * dim..(key + 1) * dim];
+            for (query, values) in queries.chunks_exact(dim).enumerate() {
+                out[query * count + key] = dot_f32(values, row) * scale;
+            }
+        }
+    }
+
+    /// Four queries at once: `weights` is `[4][n]`, `values` `[n][dim]` and `out` `[4][dim]`;
+    /// query `j` sums `weights[j][key] * values[key]` over its own keys `spans[j]` only, key by key
+    /// from zero, as [`axpy`](crate::kernels::axpy) does. Keys every query uses are loaded once
+    /// for all four; the keys only some use are added before and after them, in key order.
+    ///
+    /// # Safety
+    /// NEON is available (aarch64 baseline).
+    #[inline]
+    pub(super) unsafe fn values4(
+        weights: &[f32],
+        spans: [(usize, usize); 4],
+        values: &[f32],
+        out: &mut [f32],
+    ) {
+        let dim = out.len() / 4;
+        let count = weights.len() / 4;
+        assert!(
+            out.len() == 4 * dim
+                && weights.len() == 4 * count
+                && values.len() >= count * dim
+                && spans
+                    .iter()
+                    .all(|&(start, end)| start <= end && end <= count),
+            "attention tile shapes do not match"
+        );
+        let common_lo = spans.iter().map(|span| span.0).max().unwrap_or(0);
+        let common_hi = spans.iter().map(|span| span.1).min().unwrap_or(0);
+        if !dim.is_multiple_of(16) || common_lo >= common_hi {
+            for (query, &(start, end)) in spans.iter().enumerate() {
+                // SAFETY: NEON is available; `values` holds `end` rows of `dim`.
+                unsafe {
+                    self::values(
+                        &weights[query * count + start..query * count + end],
+                        &values[start * dim..end * dim],
+                        &mut out[query * dim..(query + 1) * dim],
+                    )
+                };
+            }
+            return;
+        }
+        let w = weights.as_ptr();
+        let v = values.as_ptr();
+        // SAFETY: every key read is below `count` (spans checked above), every column below `dim`.
+        unsafe {
+            for column in (0..dim).step_by(16) {
+                let mut acc = [[vdupq_n_f32(0.0); 4]; 4];
+                let add = |acc: &mut [float32x4_t; 4], weight: float32x4_t, key: usize| {
+                    let row = v.add(key * dim + column);
+                    for (index, acc) in acc.iter_mut().enumerate() {
+                        *acc = vaddq_f32(*acc, vmulq_f32(weight, vld1q_f32(row.add(index * 4))));
+                    }
+                };
+                for (query, acc) in acc.iter_mut().enumerate() {
+                    for key in spans[query].0..common_lo {
+                        add(acc, vld1q_dup_f32(w.add(query * count + key)), key);
+                    }
+                }
+                for key in common_lo..common_hi {
+                    let row = v.add(key * dim + column);
+                    let vals: [float32x4_t; 4] =
+                        std::array::from_fn(|index| vld1q_f32(row.add(index * 4)));
+                    for (query, acc) in acc.iter_mut().enumerate() {
+                        let weight = vld1q_dup_f32(w.add(query * count + key));
+                        for (acc, value) in acc.iter_mut().zip(&vals) {
+                            *acc = vaddq_f32(*acc, vmulq_f32(weight, *value));
+                        }
+                    }
+                }
+                for (query, acc) in acc.iter_mut().enumerate() {
+                    for key in common_hi..spans[query].1 {
+                        add(acc, vld1q_dup_f32(w.add(query * count + key)), key);
+                    }
+                }
+                for (query, acc) in acc.iter().enumerate() {
+                    for (index, acc) in acc.iter().enumerate() {
+                        vst1q_f32(out.as_mut_ptr().add(query * dim + column + index * 4), *acc);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `4 * N` columns starting at `values` (row stride `dim`) into `out`.
+    ///
+    /// # Safety
+    /// Every row `key < weights.len()` has `4 * N` readable floats at `values + key * dim`, and
+    /// `out` has `4 * N` writable floats.
+    #[inline(always)]
+    unsafe fn block<const N: usize>(
+        weights: &[f32],
+        values: *const f32,
+        dim: usize,
+        out: *mut f32,
+    ) {
+        // SAFETY: the caller's bounds.
+        unsafe {
+            let mut acc = [vdupq_n_f32(0.0); N];
+            for (key, weight) in weights.iter().enumerate() {
+                let weight = vdupq_n_f32(*weight);
+                let row = values.add(key * dim);
+                for (index, acc) in acc.iter_mut().enumerate() {
+                    *acc = vaddq_f32(*acc, vmulq_f32(weight, vld1q_f32(row.add(index * 4))));
+                }
+            }
+            for (index, acc) in acc.iter().enumerate() {
+                vst1q_f32(out.add(index * 4), *acc);
+            }
+        }
+    }
+}
+
+/// The keys query `query` attends to: all of them, or those within the sliding half-window.
+#[inline]
+fn key_range(query: usize, seq: usize, window: Option<usize>) -> (usize, usize) {
+    match window {
+        Some(window) => (query.saturating_sub(window), (query + window + 1).min(seq)),
+        None => (0, seq),
+    }
+}
+
+/// Attention of one head: `q`, `k`, `v` and `out` are `[seq][head_dim]` and `scores` holds at
+/// least `TILE * seq` floats. Every query's output is bit-identical to scoring its keys with
+/// [`dot_f32`], [`softmax`] and summing `weight * value` key by key from zero (the canister's
+/// order), however the queries are grouped.
+#[allow(clippy::too_many_arguments)]
+fn attend_head(
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    head_dim: usize,
+    window: Option<usize>,
+    scale: f32,
+    scores: &mut [f32],
+    out: &mut [f32],
+) {
+    let seq = q.len() / head_dim;
+    #[cfg(target_arch = "aarch64")]
+    let first = attend_query_groups(q, k, v, head_dim, window, scale, scores, out);
+    #[cfg(not(target_arch = "aarch64"))]
+    let first = 0;
+    for query in first..seq {
+        let (lo, hi) = key_range(query, seq, window);
+        let scores = &mut scores[..hi - lo];
+        attention_scores(
+            &q[query * head_dim..(query + 1) * head_dim],
+            &k[lo * head_dim..hi * head_dim],
+            scale,
+            scores,
+        );
+        softmax(scores);
+        attention_values(
+            scores,
+            &v[lo * head_dim..hi * head_dim],
+            &mut out[query * head_dim..(query + 1) * head_dim],
+        );
+    }
+}
+
+/// The queries of [`attend_head`] four at a time, so each key and value row read from memory
+/// serves four queries; returns the first query left for the one-at-a-time loop. The four
+/// queries score the union of their key ranges (extra scores are computed and ignored), and each
+/// query's values still add only its own keys, in key order.
+#[cfg(target_arch = "aarch64")]
+#[allow(clippy::too_many_arguments)]
+fn attend_query_groups(
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    head_dim: usize,
+    window: Option<usize>,
+    scale: f32,
+    scores: &mut [f32],
+    out: &mut [f32],
+) -> usize {
+    let seq = q.len() / head_dim;
+    let mut query = 0;
+    while query + TILE <= seq {
+        let spans: [(usize, usize); TILE] =
+            std::array::from_fn(|lane| key_range(query + lane, seq, window));
+        let lo = spans.iter().map(|span| span.0).min().unwrap_or(0);
+        let hi = spans.iter().map(|span| span.1).max().unwrap_or(0);
+        let count = hi - lo;
+        let scores = &mut scores[..TILE * count];
+        let queries = query * head_dim..(query + TILE) * head_dim;
+        // SAFETY: NEON is part of the aarch64 baseline; the slices have the shapes the kernels
+        // check.
+        unsafe {
+            neon_attention::scores4(
+                &q[queries.clone()],
+                &k[lo * head_dim..hi * head_dim],
+                scale,
+                scores,
+            )
+        };
+        let spans = spans.map(|(start, end)| (start - lo, end - lo));
+        let mut rows = scores.chunks_exact_mut(count).zip(&spans);
+        let mut row = || {
+            rows.next()
+                .map(|(row, &(start, end))| &mut row[start..end])
+                .unwrap_or_default()
+        };
+        softmax4([row(), row(), row(), row()]);
+        // SAFETY: as above.
+        unsafe {
+            neon_attention::values4(
+                scores,
+                spans,
+                &v[lo * head_dim..hi * head_dim],
+                &mut out[queries],
+            )
+        };
+        query += TILE;
+    }
+    query
 }
 
 /// Runs one encoder layer over `x` (`[seq][hidden]`) in place. The caller guarantees the shapes:
@@ -374,23 +916,23 @@ fn run_layer_body(
     }
     let scale = 1.0 / (head_dim as f32).sqrt();
     let mut attn = vec![0.0f32; seq * hidden];
-    let mut scores = vec![0.0f32; seq];
-    let mut out_row = vec![0.0f32; head_dim];
+    let mut scores = vec![0.0f32; TILE * seq];
+    let mut head_out = vec![0.0f32; seq * head_dim];
     for head in 0..heads {
-        let base = head * seq * head_dim;
-        for query in 0..seq {
-            let q_row = &qh[base + query * head_dim..base + (query + 1) * head_dim];
-            let (lo, hi) = match layer.window {
-                Some(window) => (query.saturating_sub(window), (query + window + 1).min(seq)),
-                None => (0, seq),
-            };
-            let keys = &kh[base + lo * head_dim..base + hi * head_dim];
-            attention_scores(q_row, keys, scale, &mut scores[..hi - lo]);
-            softmax(&mut scores[..hi - lo]);
-            let values = &vh[base + lo * head_dim..base + hi * head_dim];
-            attention_values(&scores[..hi - lo], values, &mut out_row);
-            let dst = query * hidden + head * head_dim;
-            attn[dst..dst + head_dim].copy_from_slice(&out_row);
+        let span = head * seq * head_dim..(head + 1) * seq * head_dim;
+        attend_head(
+            &qh[span.clone()],
+            &kh[span.clone()],
+            &vh[span],
+            head_dim,
+            layer.window,
+            scale,
+            &mut scores,
+            &mut head_out,
+        );
+        for (token, row) in head_out.chunks_exact(head_dim).enumerate() {
+            let dst = token * hidden + head * head_dim;
+            attn[dst..dst + head_dim].copy_from_slice(row);
         }
     }
 
@@ -443,43 +985,130 @@ fn run_layer_body(
 
 #[cfg(test)]
 mod attention_tests {
-    use super::{attention_scores, attention_values};
+    use super::{
+        attend_head, attention_scores, attention_scores_portable, attention_values,
+        attention_values_portable, key_range, softmax,
+    };
     use crate::kernels::{axpy, dot_f32};
 
+    type Scores = fn(&[f32], &[f32], f32, &mut [f32]);
+    type Values = fn(&[f32], &[f32], &mut [f32]);
+
     fn values(seed: u64, len: usize) -> Vec<f32> {
-        let mut state = seed;
+        let mut state = seed | 1;
         (0..len)
             .map(|_| {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
-                ((state % 20_001) as f32 - 10_000.0) / 3_333.0
+                match state % 64 {
+                    // Signed zeros, subnormals and large magnitudes, so lane order and signs show.
+                    0 => -0.0,
+                    1 => 0.0,
+                    2 => f32::from_bits(1 + (state >> 40) as u32 % 1000),
+                    3 => -3.0e18,
+                    _ => ((state % 20_001) as f32 - 10_000.0) / 3_333.0,
+                }
             })
             .collect()
     }
 
-    /// The host loops against the canister's per-key `dot_f32` and `axpy`, bit for bit, at key
-    /// counts that leave every remainder of the four-key groups and dims with a tail.
+    /// Every host loop (the one this target runs and the portable one) against the canister's
+    /// per-key `dot_f32` and `axpy`, bit for bit, at key counts that leave every remainder of the
+    /// key groups, and dims with and without a tail and a partial column block.
     #[test]
     fn host_attention_loops_match_the_per_key_kernels_bit_for_bit() {
-        for dim in [64, 30, 16] {
-            for keys in [1, 4, 7, 129, 512] {
-                let query = values(dim as u64, dim);
-                let key_rows = values(keys as u64 * 31, keys * dim);
-                let mut scores = vec![0.0f32; keys];
-                attention_scores(&query, &key_rows, 0.125, &mut scores);
-                for (key, score) in scores.iter().enumerate() {
-                    let expected = dot_f32(&query, &key_rows[key * dim..(key + 1) * dim]) * 0.125;
-                    assert_eq!(score.to_bits(), expected.to_bits(), "dim {dim} key {key}");
+        let kernels: [(&str, Scores, Values); 2] = [
+            ("dispatched", attention_scores, attention_values),
+            (
+                "portable",
+                attention_scores_portable,
+                attention_values_portable,
+            ),
+        ];
+        let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        for (name, scores_fn, values_fn) in kernels {
+            for dim in [64, 128, 84, 68, 30, 16, 3] {
+                for keys in [0, 1, 3, 4, 7, 15, 16, 17, 20, 33, 129, 512] {
+                    let query = values(dim as u64 * 7 + 1, dim);
+                    let key_rows = values(keys as u64 * 31 + dim as u64, keys * dim);
+                    let mut scores = vec![0.0f32; keys];
+                    scores_fn(&query, &key_rows, 0.125, &mut scores);
+                    let expected: Vec<f32> = key_rows
+                        .chunks_exact(dim)
+                        .map(|row| dot_f32(&query, row) * 0.125)
+                        .collect();
+                    assert_eq!(
+                        bits(&scores),
+                        bits(&expected),
+                        "{name} scores dim {dim} keys {keys}"
+                    );
+                    // Softmax-like weights in [0, 1], with exact zeros and negative zeros.
+                    let weights: Vec<f32> = values(keys as u64 + 5, keys)
+                        .iter()
+                        .map(|v| {
+                            if v.abs() > 3.0 {
+                                v.signum() * 0.0
+                            } else {
+                                v.abs() / 3.0
+                            }
+                        })
+                        .collect();
+                    let mut out = vec![1.0f32; dim];
+                    values_fn(&weights, &key_rows, &mut out);
+                    let mut expected = vec![0.0f32; dim];
+                    for (weight, row) in weights.iter().zip(key_rows.chunks_exact(dim)) {
+                        axpy(*weight, row, &mut expected);
+                    }
+                    assert_eq!(
+                        bits(&out),
+                        bits(&expected),
+                        "{name} values dim {dim} keys {keys}"
+                    );
                 }
-                let mut out = vec![0.0f32; dim];
-                attention_values(&scores, &key_rows, &mut out);
-                let mut expected = vec![0.0f32; dim];
-                for (weight, row) in scores.iter().zip(key_rows.chunks_exact(dim)) {
-                    axpy(*weight, row, &mut expected);
+            }
+        }
+    }
+
+    /// A whole head (queries grouped four at a time on aarch64) against the canister's per-query
+    /// order: `dot_f32` scores, softmax, then `axpy` key by key. Sequence lengths leave every
+    /// remainder of the query groups; windows cover global attention, windows narrower than a
+    /// group (no key shared by all four queries) and windows clipped at both ends.
+    #[test]
+    fn attend_head_matches_the_per_query_kernels_bit_for_bit() {
+        let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        for head_dim in [64, 32, 20, 3] {
+            for seq in [1, 2, 4, 5, 7, 8, 13, 40, 130] {
+                for window in [None, Some(0), Some(1), Some(2), Some(3), Some(5), Some(64)] {
+                    let seed = (head_dim * 1000 + seq) as u64;
+                    let q = values(seed, seq * head_dim);
+                    let k = values(seed + 1, seq * head_dim);
+                    let v = values(seed + 2, seq * head_dim);
+                    let scale = 1.0 / (head_dim as f32).sqrt();
+                    let mut scores = vec![0.0f32; 4 * seq];
+                    let mut out = vec![f32::NAN; seq * head_dim];
+                    attend_head(&q, &k, &v, head_dim, window, scale, &mut scores, &mut out);
+                    let mut expected = vec![0.0f32; seq * head_dim];
+                    for query in 0..seq {
+                        let (lo, hi) = key_range(query, seq, window);
+                        let q_row = &q[query * head_dim..(query + 1) * head_dim];
+                        let mut weights: Vec<f32> = (lo..hi)
+                            .map(|key| {
+                                dot_f32(q_row, &k[key * head_dim..(key + 1) * head_dim]) * scale
+                            })
+                            .collect();
+                        softmax(&mut weights);
+                        let out_row = &mut expected[query * head_dim..(query + 1) * head_dim];
+                        for (weight, key) in weights.iter().zip(lo..hi) {
+                            axpy(*weight, &v[key * head_dim..(key + 1) * head_dim], out_row);
+                        }
+                    }
+                    assert_eq!(
+                        bits(&out),
+                        bits(&expected),
+                        "head_dim {head_dim} seq {seq} window {window:?}"
+                    );
                 }
-                let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-                assert_eq!(bits(&out), bits(&expected), "dim {dim} keys {keys}");
             }
         }
     }

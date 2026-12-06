@@ -85,6 +85,11 @@ mod host {
         }
         #[cfg(target_arch = "aarch64")]
         {
+            if std::arch::is_aarch64_feature_detected!("dotprod") {
+                // SAFETY: the CPU supports the dot product instructions (checked above);
+                // `gemv4_host` checked the lengths.
+                return unsafe { arm::block_sums_sdot(weights, x, cols) };
+            }
             // SAFETY: NEON is part of the aarch64 baseline; `gemv4_host` checked the lengths.
             unsafe { arm::block_sums_neon(weights, x, cols) }
         }
@@ -225,12 +230,67 @@ mod host {
     }
 
     #[cfg(target_arch = "aarch64")]
-    mod arm {
+    pub(super) mod arm {
         use std::arch::aarch64::*;
+
+        /// `acc[i] += a[4i..4i + 4] · b[4i..4i + 4]` on signed bytes (`sdot`). `vdotq_s32` is not
+        /// stable yet, so the instruction is written out.
+        #[inline(always)]
+        unsafe fn sdot(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
+            let mut acc = acc;
+            // SAFETY: a pure register operation; the caller runs with `dotprod` enabled.
+            unsafe {
+                core::arch::asm!(
+                    "sdot {acc:v}.4s, {a:v}.16b, {b:v}.16b",
+                    acc = inout(vreg) acc,
+                    a = in(vreg) a,
+                    b = in(vreg) b,
+                    options(pure, nomem, nostack),
+                );
+            }
+            acc
+        }
+
+        /// The block sums with `sdot`: one instruction does sixteen products and adds them into
+        /// four i32 lanes, four times the work of the widening multiply pairs below. Integer sums
+        /// are exact, so the result equals every other kernel's.
+        ///
+        /// # Safety
+        /// The CPU supports `dotprod`, `weights` holds `cols / 16 * 64` bytes and `x` holds
+        /// `4 * cols` bytes.
+        #[target_feature(enable = "dotprod")]
+        pub(in super::super) unsafe fn block_sums_sdot(
+            weights: &[i8],
+            x: &[i8],
+            cols: usize,
+        ) -> [[i32; 4]; 4] {
+            let mut sums = [[0i32; 4]; 4];
+            // SAFETY: every load reads 16 bytes inside `weights` or `x` (caller's lengths).
+            unsafe {
+                let mut acc = [[vdupq_n_s32(0); 4]; 4];
+                for chunk in 0..cols / 16 {
+                    let mut w = [vdupq_n_s8(0); 4];
+                    for (lane, w) in w.iter_mut().enumerate() {
+                        *w = vld1q_s8(weights.as_ptr().add(chunk * 64 + lane * 16));
+                    }
+                    for (token, acc) in acc.iter_mut().enumerate() {
+                        let xv = vld1q_s8(x.as_ptr().add(token * cols + chunk * 16));
+                        for (acc, w) in acc.iter_mut().zip(&w) {
+                            *acc = sdot(*acc, *w, xv);
+                        }
+                    }
+                }
+                for (sums, acc) in sums.iter_mut().zip(&acc) {
+                    let total = vpaddq_s32(vpaddq_s32(acc[0], acc[1]), vpaddq_s32(acc[2], acc[3]));
+                    vst1q_s32(sums.as_mut_ptr(), total);
+                }
+            }
+            sums
+        }
 
         /// # Safety
         /// `weights` holds `cols / 16 * 64` bytes and `x` holds `4 * cols` bytes.
-        pub(super) unsafe fn block_sums_neon(
+        pub(in super::super) unsafe fn block_sums_neon(
             weights: &[i8],
             x: &[i8],
             cols: usize,
@@ -478,11 +538,19 @@ mod tests {
             let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
             assert_eq!(bits(&host), bits(&reference), "{rows}x{cols}");
             let block = &packed[..cols / 16 * 64];
-            assert_eq!(
-                host::block_sums(block, &x, cols),
-                host::portable(block, &x, cols),
-                "{rows}x{cols}"
-            );
+            let portable = host::portable(block, &x, cols);
+            assert_eq!(host::block_sums(block, &x, cols), portable, "{rows}x{cols}");
+            #[cfg(target_arch = "aarch64")]
+            {
+                // SAFETY: NEON is the aarch64 baseline; the block and `x` have the lengths.
+                let neon = unsafe { host::arm::block_sums_neon(block, &x, cols) };
+                assert_eq!(neon, portable, "neon {rows}x{cols}");
+                if std::arch::is_aarch64_feature_detected!("dotprod") {
+                    // SAFETY: the CPU supports `dotprod` (checked above).
+                    let sdot = unsafe { host::arm::block_sums_sdot(block, &x, cols) };
+                    assert_eq!(sdot, portable, "sdot {rows}x{cols}");
+                }
+            }
         }
     }
 

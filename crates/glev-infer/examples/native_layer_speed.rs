@@ -116,7 +116,20 @@ fn exp_only(rounds: u32) {
         std::hint::black_box(&values);
     }
     println!(
-        "softmax exp only (global): {:.2} ms per layer",
+        "softmax exp only (global, scalar): {:.2} ms per layer",
+        start.elapsed().as_secs_f64() / f64::from(rounds) * 1e3
+    );
+    let inputs: Vec<f32> = (0..HEADS * SEQ * SEQ)
+        .map(|i| -((i % 3000) as f32) / 300.0)
+        .collect();
+    let start = Instant::now();
+    for _ in 0..rounds {
+        values.copy_from_slice(&inputs);
+        glev_infer::math::exp_in_place(&mut values);
+        std::hint::black_box(&values);
+    }
+    println!(
+        "softmax exp only (global, exp_in_place): {:.2} ms per layer",
         start.elapsed().as_secs_f64() / f64::from(rounds) * 1e3
     );
 }
