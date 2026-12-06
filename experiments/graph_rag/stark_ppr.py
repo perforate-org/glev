@@ -39,6 +39,7 @@ import scipy.sparse as sp
 
 DEPTH = 100
 GAMMAS = [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0]
+BETAS = [0.0, 0.05, 0.1, 0.2, 0.3, 0.5]
 
 
 def log(msg: str) -> None:
@@ -186,7 +187,7 @@ def first_stage(ix: Index, queries: list[str], alpha: float) -> list[dict]:
     return out
 
 
-def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace) -> tuple[np.ndarray, np.ndarray]:
+def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace, scope: str = "full") -> tuple[np.ndarray, np.ndarray]:
     """PPR vectors (nodes x queries) seeded by each query's cc top `--seeds` over all nodes,
     weighted by cc, and which nodes are one hop from a seed. The graph is undirected, so
     P^T r = A D^-1 r. Runs on the GPU when `--device` is cuda."""
@@ -195,6 +196,8 @@ def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace) -> tuple[np.nda
         ids, s = f["seeds"][: args.seeds], f["seed_s"][: args.seeds]
         w = s + 1e-6
         seeds[ids, k] = w / w.sum()
+    if scope == "local":
+        return local_ppr(ix, seeds, args)
     if ix.gpu_adj is not None:
         import torch
 
@@ -211,6 +214,46 @@ def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace) -> tuple[np.nda
     return r, (ix.adj @ (seeds > 0).astype(np.float32)) > 0
 
 
+LOCAL_STATS: list[tuple[int, int]] = []  # (subgraph nodes, subgraph directed entries) per query
+
+
+def local_ppr(ix: Index, seeds: np.ndarray, args: argparse.Namespace) -> tuple[np.ndarray, np.ndarray]:
+    """PPR restricted to the nodes within `--local-hops` of each query's seeds, `--local-iters`
+    iterations, global degrees: mass that would step outside the subgraph is dropped. This is the
+    walk a single query call can afford, unlike one over the whole graph. Computed for a batch of
+    queries at once by masking the full-graph iteration, which gives the same vector as iterating
+    on each extracted subgraph. Subgraph sizes are logged as the cost a query would pay."""
+    if ix.gpu_adj is not None:
+        import torch
+
+        a, inv = ix.gpu_adj
+        sd = torch.from_numpy(seeds).to(a.device)
+        step = lambda x: a @ x
+        fl = lambda m: m.float()
+        to_np = lambda x: x.cpu().numpy()
+    else:
+        sd, inv = seeds, ix.inv_degree
+        step = lambda x: ix.adj @ x
+        fl = lambda m: m.astype(np.float32)
+        to_np = lambda x: x
+    mask = sd > 0
+    frontier = mask
+    reach1 = None
+    for hop in range(args.local_hops):
+        frontier = step(fl(frontier)) > 0
+        if hop == 0:
+            reach1 = frontier
+        mask = mask | frontier
+    m = fl(mask)
+    r = sd.clone() if ix.gpu_adj is not None else sd.copy()
+    for _ in range(args.local_iters):
+        r = m * ((1 - args.restart) * step(inv[:, None] * r) + args.restart * sd)
+    nodes = to_np(m.sum(0))
+    entries = to_np((step(m) * m).sum(0))
+    LOCAL_STATS.extend(zip(nodes.astype(int).tolist(), entries.astype(int).tolist()))
+    return to_np(r), to_np(reach1)
+
+
 def metrics(ranked: np.ndarray, gold: list[int]) -> dict[str, float]:
     g = set(gold)
     hits = [int(u) in g for u in ranked[:DEPTH]]
@@ -223,16 +266,19 @@ def mean_metrics(rows: list[dict[str, float]]) -> dict[str, float]:
     return {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
 
 
-def compact(ix: Index, f: dict, p: np.ndarray) -> dict:
-    """Keeps what later steps need of one query's PPR vector: the union of the cc and PPR top 100."""
+def compact(ix: Index, f: dict, p: np.ndarray, reach1: np.ndarray) -> dict:
+    """Keeps what later steps need of one query's PPR vector: the union of the cc and PPR top 100,
+    with whether each is one hop from a seed."""
     pv = np.where(ix.candidates, p, 0.0)
     ptop = np.argpartition(-pv, DEPTH)[:DEPTH]
     units = np.union1d(f["cc"], ptop)
-    return {"units": units, "cc": np.array([f["ccmap"].get(int(u), 0.0) for u in units], dtype=np.float32), "p": pv[units]}
+    return {"units": units, "cc": np.array([f["ccmap"].get(int(u), 0.0) for u in units], dtype=np.float32), "p": pv[units],
+            "adj": reach1[units].astype(np.float32)}
 
 
-def mixed(c: dict, gamma: float) -> np.ndarray:
-    score = minmax(c["cc"]) + gamma * minmax(c["p"])
+def mixed(c: dict, gamma: float, beta: float = 0.0) -> np.ndarray:
+    """Untrained formula: minmax(cc) + gamma * minmax(PPR) + beta * [one hop from a seed]."""
+    score = minmax(c["cc"]) + gamma * minmax(c["p"]) + beta * c["adj"]
     return c["units"][np.argsort(-score)][:DEPTH]
 
 
@@ -297,8 +343,14 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=20)
     parser.add_argument("--restart", type=float, default=0.15)
     parser.add_argument("--iters", type=int, default=20)
+    parser.add_argument("--ppr-scope", nargs="+", choices=["full", "local"], default=["full"])
+    parser.add_argument("--local-hops", type=int, default=2)
+    parser.add_argument("--local-iters", type=int, default=5)
     parser.add_argument("--query-batch", type=int, default=256, help="queries per PPR batch (memory: nodes x batch floats)")
     parser.add_argument("--linear", action="store_true")
+    parser.add_argument("--subsets", nargs="+", default=["text+graph+type", "text+graph", "text+type", "text+generic"])
+    parser.add_argument("--save-generic", type=Path, help="write the text+generic weights here (with --linear)")
+    parser.add_argument("--apply-generic", type=Path, nargs="*", default=[], help="also score with text+generic weights from these files")
     parser.add_argument("--max-train", type=int, default=3000)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
@@ -323,22 +375,29 @@ def main() -> None:
     needed = ["val", "test", "human"] + (["train"] if args.linear else [])
     if args.linear and len(splits["train"]) > args.max_train:
         splits["train"] = list(np.random.default_rng(1).choice(splits["train"], args.max_train, replace=False))
-    firsts, comp, feats = {}, {}, {}
+    firsts: dict[str, list] = {}
+    comp_all = {scope: {} for scope in args.ppr_scope}
+    feats_all = {scope: {} for scope in args.ppr_scope}
     for split in needed:
         qids = splits[split]
-        firsts[split], comp[split], feats[split] = [], [], []
+        firsts[split] = []
+        for scope in args.ppr_scope:
+            comp_all[scope][split], feats_all[scope][split] = [], []
         for start in range(0, len(qids), args.query_batch):
             batch = qids[start : start + args.query_batch]
             fs = first_stage(ix, [rows[q][0] for q in batch], args.alpha)
-            p, reach1 = ppr(ix, fs, args)
-            for k, f in enumerate(fs):
-                c = compact(ix, f, p[:, k])
-                if args.linear:
-                    feats[split].append(features(ix, f, c, args.seeds, reach1[:, k]))
+            for scope in args.ppr_scope:
+                p, reach1 = ppr(ix, fs, args, scope)
+                for k, f in enumerate(fs):
+                    c = compact(ix, f, p[:, k], reach1[:, k])
+                    if args.linear:
+                        feats_all[scope][split].append(features(ix, f, c, args.seeds, reach1[:, k]))
+                    comp_all[scope][split].append(c)
+                del p, reach1
+            for f in fs:
                 for key in ("b", "d", "ccmap", "seed_s"):
                     del f[key]
                 firsts[split].append(f)
-                comp[split].append(c)
             log(f"{split}: {start + len(batch)}/{len(qids)}")
         log(f"{split}: {len(qids)} queries first stage + PPR")
 
@@ -346,48 +405,85 @@ def main() -> None:
     results: dict[str, dict[str, dict[str, float]]] = {}
     for name in ("bm25", "dense", "cc"):
         results[name] = {s: mean_metrics([metrics(f[name], g) for f, g in zip(firsts[s], gold[s])]) for s in ("val", "test", "human")}
-    val_mrr = {g: mean_metrics([metrics(mixed(c, g), gd) for c, gd in zip(comp["val"], gold["val"])])["mrr"]
-               for g in GAMMAS}
-    gamma = max(GAMMAS, key=lambda g: val_mrr[g])
-    log("val MRR by gamma: " + ", ".join(f"{g}: {v:.4f}" for g, v in val_mrr.items()))
-    results[f"cc+ppr (gamma {gamma})"] = {s: mean_metrics([metrics(mixed(c, gamma), g) for c, g in zip(comp[s], gold[s])])
-                                          for s in ("val", "test", "human")}
-
     deltas: dict[tuple[str, str], tuple[float, float, float]] = {}
-    if args.linear:
-        data = {s: [(c["units"], x, np.isin(c["units"], g).astype(np.float32)) for c, x, g in zip(comp[s], feats[s], gold[s])]
-                for s in needed}
-        mu = np.concatenate([x for _, x, _ in data["train"]]).mean(axis=0)
-        sd = np.concatenate([x for _, x, _ in data["train"]]).std(axis=0) + 1e-6
-        names = ["bm25", "dense", "cc", "ppr", "seed", "log hop1", "hop1>0", "hop2", "log degree"] + \
-                [f"edge {t}" for t in range(ix.n_types)] + [f"type {t}" for t in range(ix.n_node_types)]
-        text = [0, 1, 2]
-        graph = list(range(3, 9 + ix.n_types))
-        types = list(range(9 + ix.n_types, len(names)))
-        subsets = {"text+graph+type": text + graph + types, "text+graph": text + graph, "text+type": text + types}
-        cc_test = {s: [metrics(f["cc"], g)["mrr"] for f, g in zip(firsts[s], gold[s])] for s in ("test", "human")}
-        for label, cols in subsets.items():
-            norm = lambda x, cols=cols: ((x - mu) / sd)[:, cols]
-            best = None
-            for l2 in (0.0, 1e-4, 1e-3):
-                for epochs in (1, 3):
-                    w = train_linear([(norm(x), y) for _, x, y in data["train"]], l2, epochs)
-                    m = mean_metrics([metrics(u[np.argsort(-(norm(x) @ w))], g) for (u, x, _), g in zip(data["val"], gold["val"])])["mrr"]
-                    log(f"linear {label} l2 {l2} epochs {epochs}: val MRR {m:.4f}")
-                    if best is None or m > best[0]:
-                        best = (m, l2, epochs, w)
-            _, l2, epochs, w = best
-            key = f"linear {label} (l2 {l2}, {epochs} ep)"
-            results[key] = {}
-            for s in ("val", "test", "human"):
-                per = [metrics(u[np.argsort(-(norm(x) @ w))], g) for (u, x, _), g in zip(data[s], gold[s])]
-                results[key][s] = mean_metrics(per)
-                if s in cc_test:
-                    deltas[(key, s)] = bootstrap([r["mrr"] for r in per], cc_test[s])
-            log(f"weights {label}: " + ", ".join(f"{names[c]} {v:+.2f}" for c, v in zip(cols, w)))
+    val_mrr_all: dict[str, dict[float, float]] = {}
+    for scope in args.ppr_scope:
+        comp, feats = comp_all[scope], feats_all[scope]
+        val_mrr_all[scope] = val_mrr = {g: mean_metrics([metrics(mixed(c, g), gd) for c, gd in zip(comp["val"], gold["val"])])["mrr"]
+                   for g in GAMMAS}
+        gamma = max(GAMMAS, key=lambda g: val_mrr[g])
+        log(f"{scope}: val MRR by gamma: " + ", ".join(f"{g}: {v:.4f}" for g, v in val_mrr.items()))
+        results[f"{scope}: cc+ppr (gamma {gamma})"] = {s: mean_metrics([metrics(mixed(c, gamma), g) for c, g in zip(comp[s], gold[s])])
+                                              for s in ("val", "test", "human")}
+
+        grid = {(g, b): mean_metrics([metrics(mixed(c, g, b), gd) for c, gd in zip(comp["val"], gold["val"])])["mrr"]
+                for g in GAMMAS for b in BETAS}
+        gamma2, beta = max(grid, key=lambda gb: grid[gb])
+        log(f"{scope}: fixed formula: best on val gamma {gamma2}, beta {beta}, MRR {grid[(gamma2, beta)]:.4f}")
+        fixed_key = f"{scope}: fixed: cc + {gamma2}*ppr + {beta}*adjacent"
+        results[fixed_key] = {s: mean_metrics([metrics(mixed(c, gamma2, beta), g) for c, g in zip(comp[s], gold[s])])
+                              for s in ("val", "test", "human")}
+        cc_per = {s: [metrics(f["cc"], g)["mrr"] for f, g in zip(firsts[s], gold[s])] for s in ("test", "human")}
+        for s in ("test", "human"):
+            deltas[(f"{scope}: cc+ppr (gamma {gamma})", s)] = bootstrap([metrics(mixed(c, gamma), g)["mrr"] for c, g in zip(comp[s], gold[s])], cc_per[s])
+            deltas[(fixed_key, s)] = bootstrap([metrics(mixed(c, gamma2, beta), g)["mrr"] for c, g in zip(comp[s], gold[s])], cc_per[s])
+        if args.linear:
+            data = {s: [(c["units"], x, np.isin(c["units"], g).astype(np.float32)) for c, x, g in zip(comp[s], feats[s], gold[s])]
+                    for s in needed}
+            mu = np.concatenate([x for _, x, _ in data["train"]]).mean(axis=0)
+            sd = np.concatenate([x for _, x, _ in data["train"]]).std(axis=0) + 1e-6
+            names = ["bm25", "dense", "cc", "ppr", "seed", "log hop1", "hop1>0", "hop2", "log degree"] + \
+                    [f"edge {t}" for t in range(ix.n_types)] + [f"type {t}" for t in range(ix.n_node_types)]
+            text = [0, 1, 2]
+            graph = list(range(3, 9 + ix.n_types))
+            types = list(range(9 + ix.n_types, len(names)))
+            generic = [3, 4, 5, 6, 7, 8]  # ppr, seed, log hop1, hop1>0, hop2, log degree: no edge or node types
+            subsets = {"text+graph+type": text + graph + types, "text+graph": text + graph, "text+type": text + types,
+                       "text+generic": text + generic}
+            cc_test = {s: [metrics(f["cc"], g)["mrr"] for f, g in zip(firsts[s], gold[s])] for s in ("test", "human")}
+            subsets = {k: v for k, v in subsets.items() if k in args.subsets}
+            for label, cols in subsets.items():
+                norm = lambda x, cols=cols: ((x - mu) / sd)[:, cols]
+                best = None
+                for l2 in (0.0, 1e-4, 1e-3):
+                    for epochs in (1, 3):
+                        w = train_linear([(norm(x), y) for _, x, y in data["train"]], l2, epochs)
+                        m = mean_metrics([metrics(u[np.argsort(-(norm(x) @ w))], g) for (u, x, _), g in zip(data["val"], gold["val"])])["mrr"]
+                        log(f"{scope}: linear {label} l2 {l2} epochs {epochs}: val MRR {m:.4f}")
+                        if best is None or m > best[0]:
+                            best = (m, l2, epochs, w)
+                _, l2, epochs, w = best
+                key = f"{scope}: linear {label} (l2 {l2}, {epochs} ep)"
+                results[key] = {}
+                for s in ("val", "test", "human"):
+                    per = [metrics(u[np.argsort(-(norm(x) @ w))], g) for (u, x, _), g in zip(data[s], gold[s])]
+                    results[key][s] = mean_metrics(per)
+                    if s in cc_test:
+                        deltas[(key, s)] = bootstrap([r["mrr"] for r in per], cc_test[s])
+                log(f"{scope}: weights {label}: " + ", ".join(f"{names[c]} {v:+.2f}" for c, v in zip(cols, w)))
+                if label == "text+generic":
+                    generic_w = {names[c]: float(v) for c, v in zip(cols, w)}
+            # cross-graph: generic weights trained on another graph, features standardized with this graph's own train stats
+            gcols = text + generic
+            if args.save_generic:
+                Path(str(args.save_generic).format(scope=scope)).write_text(json.dumps({"graph": args.name, "weights": generic_w}, indent=1))
+            for path in args.apply_generic:
+                path = Path(str(path).format(scope=scope))
+                if not path.exists():
+                    log(f"{scope}: no {path}, skipping")
+                    continue
+                other = json.loads(path.read_text())
+                w = np.array([other["weights"][names[c]] for c in gcols], dtype=np.float32)
+                key = f"{scope}: linear text+generic, weights from {other['graph']}"
+                results[key] = {}
+                for s in ("val", "test", "human"):
+                    per = [metrics(u[np.argsort(-(((x - mu) / sd)[:, gcols] @ w))], g) for (u, x, _), g in zip(data[s], gold[s])]
+                    results[key][s] = mean_metrics(per)
+                    if s in cc_test:
+                        deltas[(key, s)] = bootstrap([r["mrr"] for r in per], cc_test[s])
 
     print(f"STaRK-{args.name}: {ix.n} nodes, {int(ix.candidates.sum())} candidates; alpha {args.alpha}, seeds {args.seeds}, "
-          f"restart {args.restart}, iters {args.iters}; queries " + ", ".join(f"{s} {len(splits[s])}" for s in needed))
+          f"restart {args.restart}, iters {args.iters} (full), {args.local_iters} (local, {args.local_hops} hops)" + "; queries " + ", ".join(f"{s} {len(splits[s])}" for s in needed))
     print()
     print("| method | set | Hit@1 | Hit@5 | Recall@20 | MRR |")
     print("|---|---|---:|---:|---:|---:|")
@@ -395,14 +491,20 @@ def main() -> None:
         for s in ("test", "human", "val"):
             m = by_set[s]
             print(f"| {name} | {s} | {100 * m['hit@1']:.2f} | {100 * m['hit@5']:.2f} | {100 * m['recall@20']:.2f} | {100 * m['mrr']:.2f} |")
+    if LOCAL_STATS:
+        st = np.array(LOCAL_STATS)
+        print(f"\nlocal PPR ({args.local_hops} hops, {args.local_iters} iterations) per query: subgraph nodes median {np.median(st[:, 0]):.0f}, "
+              f"p90 {np.percentile(st[:, 0], 90):.0f}, max {st[:, 0].max():.0f}; entries median {np.median(st[:, 1]):.0f}, "
+              f"p90 {np.percentile(st[:, 1], 90):.0f}, max {st[:, 1].max():.0f}; whole graph {ix.n} nodes, {int(ix.adj.data.sum())} edge entries with multiplicity (entries above count the same way)")
     if deltas:
         print("\nMRR vs cc, paired bootstrap (mean diff [95% CI]):\n")
         for (key, s), (d, lo, hi) in deltas.items():
             print(f"- {key}, {s}: {100 * d:+.2f} [{100 * lo:+.2f}, {100 * hi:+.2f}]")
-    print(f"\nval MRR by gamma: " + ", ".join(f"{g}: {100 * v:.2f}" for g, v in val_mrr.items()))
+    for scope, vm in val_mrr_all.items():
+        print(f"\n{scope}: val MRR by gamma: " + ", ".join(f"{g}: {100 * v:.2f}" for g, v in vm.items()))
     print(f"wall {time.time() - t0:.0f}s")
     if args.out:
-        args.out.write_text(json.dumps({"results": results, "val_mrr_by_gamma": val_mrr}, indent=1))
+        args.out.write_text(json.dumps({"results": results, "val_mrr_by_gamma": val_mrr_all}, indent=1))
 
 
 if __name__ == "__main__":
