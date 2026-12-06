@@ -12,6 +12,14 @@ use crate::encoder::{Activation, LayerSpec, LayerWeights, Projection, Rope, run_
 use crate::kernels::layer_norm;
 use crate::pack::{Pack, Tensor};
 
+/// Revision of the forward pass's numerics. Two runtimes with the same revision and the same pack
+/// produce bit-identical embeddings on every target (native and wasm); a change that moves any
+/// output bit bumps it, so a vector index can tell vectors of the old runtime from the new.
+///
+/// - 1: erf in f64 with libm `exp` (through glev 073b00b).
+/// - 2: erf as XLA's f32 rational approximation (glev #16).
+pub const EMBEDDING_NUMERICS: u32 = 2;
+
 const DTYPE_F32: u8 = 0;
 const DTYPE_INT8: u8 = 1;
 const DTYPE_INT4: u8 = 3;
