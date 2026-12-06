@@ -29,18 +29,34 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fusion  # noqa: E402
 import run as dr  # noqa: E402
 
 CANDIDATES = 50
 SCALARS = 6
+TEXT_SCALARS = 5
 
 
-def features(runner: dr.Strategies, qid: str) -> tuple[list[int], np.ndarray, np.ndarray]:
-    """Candidate passage indices, their vectors and scalar features for one query."""
+def features(runner: dr.Strategies, qid: str, pool: tuple[str, float] = ("rrf", 0.0), lists=None,
+             text: bool = False) -> tuple[list[int], np.ndarray, np.ndarray]:
+    """Candidate passage indices, their vectors and scalar features for one query.
+
+    `pool` picks the top 50: ("rrf", _) is equal-weight RRF, ("cc", alpha) the tuned convex
+    combination from `fusion.py`. With `text`, add features Gleaph also has at query time:
+    BM25's own score (min-max over the query's top 100, not only its rank), the dense score
+    normalised the same way, the fused score, how many candidates share the candidate's page,
+    and whether it is its page's first candidate.
+    """
     _, q = runner._query(qid)
     bm25 = runner.bm25(qid)
     dense = runner.dense(qid)
-    fused = runner.rrf(qid)[:CANDIDATES]
+    if pool[0] == "cc" or text:
+        b_raw, d_raw, stand_in = lists.get(qid)
+        b_norm, d_norm = fusion.minmax(b_raw), fusion.minmax(d_raw)
+    if pool[0] == "cc":
+        fused = [stand_in[u] for u in fusion.convex(b_raw, d_raw, pool[1])][:CANDIDATES]
+    else:
+        fused = runner.rrf(qid)[:CANDIDATES]
     bm25_rank = {i: r for r, i in enumerate(bm25)}
     dense_rank = {i: r for r, i in enumerate(dense)}
     vectors = np.asarray(runner.c.passage_vectors[np.array(fused)], dtype=np.float32)
@@ -55,7 +71,18 @@ def features(runner: dr.Strategies, qid: str) -> tuple[list[int], np.ndarray, np
             float(i in bm25_rank),
             float(i in dense_rank),
         ]
-    return fused, vectors, scalars
+    if not text:
+        return fused, vectors, scalars
+    units = [lists.unit(i) for i in fused]
+    pages = [int(runner.c.page_of[i]) for i in fused]
+    seen: set[int] = set()
+    extra = np.zeros((len(fused), TEXT_SCALARS), dtype=np.float32)
+    alpha = pool[1] if pool[0] == "cc" else 0.7
+    for k, (u, p) in enumerate(zip(units, pages)):
+        b, d = b_norm.get(u, 0.0), d_norm.get(u, 0.0)
+        extra[k] = [b, d, alpha * d + (1 - alpha) * b, pages.count(p) / len(fused), float(p not in seen)]
+        seen.add(p)
+    return fused, vectors, np.concatenate([scalars, extra], axis=1)
 
 
 def build(args: argparse.Namespace):
@@ -68,6 +95,8 @@ def build(args: argparse.Namespace):
     test, train = judged[: args.test], judged[args.test :]
     run_args = argparse.Namespace(level="page" if args.level == "page" else "passage", passages_per_page=1)
     runner = dr.Strategies(corpus, dr.load_trec(args.bm25), None, run_args)
+    lists = fusion.Lists(runner, fusion.load_trec_scores(args.bm25))
+    pool = ("cc", args.alpha) if args.pool == "cc" else ("rrf", 0.0)
 
     judge_cache = {}
     if args.labels == "judge":
@@ -77,7 +106,7 @@ def build(args: argparse.Namespace):
     def rows(qids: list[str]):
         out = []
         for qid in qids:
-            fused, vectors, scalars = features(runner, qid)
+            fused, vectors, scalars = features(runner, qid, pool, lists, args.text_features)
             query_vector = runner.c.query_vectors[runner.c.query_row[qid]]
             ids = [corpus.ids[i] for i in fused]
             if args.level == "page":
@@ -140,6 +169,9 @@ def main() -> None:
     parser.add_argument("--cache", type=Path, default=Path("judge-cache.jsonl"))
     parser.add_argument("--model", default="clef")
     parser.add_argument("--per-request-passages", type=int, default=25)
+    parser.add_argument("--pool", choices=["rrf", "cc"], default="rrf", help="which fusion's top 50 to rerank")
+    parser.add_argument("--alpha", type=float, default=0.7, help="dense weight of the convex combination (fusion.py)")
+    parser.add_argument("--text-features", action="store_true", help="add BM25/dense scores and same-page features")
     parser.add_argument("--dim", type=int, default=128)
     parser.add_argument("--layers", type=int, default=2)
     parser.add_argument("--heads", type=int, default=4)
@@ -214,13 +246,13 @@ def main() -> None:
     print(f"labels: {args.labels}, train queries: {len(train)}, test queries: {len(test)}\n")
     print("| ranking | Hit@1 | R@10 | nDCG@10 |")
     print("|---|---:|---:|---:|")
-    print(f"| rrf (top 50) | {mean(base, 'hit1'):.3f} | {mean(base, 'r10'):.3f} | {mean(base, 'ndcg10'):.3f} |")
+    print(f"| {args.pool} (top 50) | {mean(base, 'hit1'):.3f} | {mean(base, 'r10'):.3f} | {mean(base, 'ndcg10'):.3f} |")
     for seed, ours, _ in results:
         print(f"| student seed {seed} | {mean(ours, 'hit1'):.3f} | {mean(ours, 'r10'):.3f} | {mean(ours, 'ndcg10'):.3f} |")
     pooled = [m for _, ours, _ in results for m in ours]
     print(f"| student mean | {mean(pooled, 'hit1'):.3f} | {mean(pooled, 'r10'):.3f} | {mean(pooled, 'ndcg10'):.3f} |")
     d, lo, hi = dr.bootstrap([r["ndcg10"] for r in results[0][1]], [r["ndcg10"] for r in base])
-    print(f"\nnDCG@10 vs RRF (seed {results[0][0]}): {d:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+    print(f"\nnDCG@10 vs {args.pool} pool (seed {results[0][0]}): {d:+.3f} [{lo:+.3f}, {hi:+.3f}]")
     print(f"instructions per query (set model only, n={CANDIDATES}): ~{instructions(inputs, args.dim, args.layers) / 1e6:.0f}M")
     with args.out.open("w") as f:
         for seed, ours, _ in results:
