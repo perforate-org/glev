@@ -95,3 +95,35 @@ Entries are counted with multiplicity: a duplicated edge counts twice. The MAG t
 - The walk only needs about 5 iterations. Bounding it needs a node or edge budget, not just a hop limit.
 - Default: cc + γ·PPR + β·adjacent. γ and β are index options that can be tuned from a handful of labelled queries.
 - Trained scorers should stay per graph. Use generic features where there are few labels, and add type features when the graph's labels are available.
+
+## Follow-up: PPR with a work budget (forward push), Prime only
+
+The 2-hop subgraph is too large to serve as a cost bound, so this follow-up tries forward push (Andersen, Chung and Lang 2006) instead (`--ppr-scope push:<eps>`):
+
+- A node pushes its residual to its neighbours while the residual is above ε × its degree.
+- Each query then visits at most about 1 / (0.15 ε) edges, however large the graph is.
+- Rounds are synchronous, with at most 30 of them. Once ε is small enough, the result matches full PPR; a test on a random graph confirmed this.
+- Cost is counted per query as the nodes touched, and as the edge entries visited: the degrees of the pushing nodes, summed over rounds.
+
+Run on the Mac (2688 s, CPU), with the same first stage and splits:
+
+```
+python experiments/graph_rag/stark_ppr.py --name prime ... --linear --ppr-scope full push:1e-3 push:1e-4 push:1e-5 push:1e-6 \
+  --push-rounds 30 --subsets text+graph+type text+generic
+```
+
+| PPR | nodes touched (median / p90) | edges visited (median / p90) | fixed: test MRR (Δ vs cc) | text+generic: test | text+graph+type: test | text+graph+type: human |
+|---|---|---|---|---|---|---|
+| full (20 iterations) | 129,375 (all) | 16.2M × 20 | 22.44 (+1.15) | 23.48 (+2.19) | 27.20 (+5.90) | 31.93 (+3.11) |
+| push ε 1e-3 | 86 / 146 | 230 / 532 | 22.31 (+1.02), γ 0 | 23.29 (+2.00) | 24.72 (+3.43) | 31.05 (+2.23) |
+| push ε 1e-4 | 732 / 998 | 3,328 / 4,802 | 22.61 (+1.32), γ 0 | 24.35 (+3.06) | 26.69 (+5.39) | 32.02 (+3.20) |
+| push ε 1e-5 | 3,769 / 5,369 | 24,435 / 37,028 | 22.52 (+1.23), γ 0.2 | 24.37 (+3.07) | 27.55 (+6.26) | 32.47 (+3.65) |
+| push ε 1e-6 | 17,685 / 24,399 | 200,109 / 382,793 | 22.59 (+1.30), γ 0.2 | 24.39 (+3.10) | 27.94 (+6.64) | 33.15 (+4.33) |
+
+The CIs are as in the full log, and all test deltas in the table are significant. Human deltas for the linear scorers are significant only at ε 1e-5 (+3.65 [+0.28, +7.42]) and 1e-6 (+4.33 [+0.53, +8.48]). cc+ppr without the adjacency bonus stays at cc level for every ε, as it did with full PPR.
+
+- **A budget does not cost accuracy on Prime; it slightly helps.** With ε 1e-5, a query touches about 3% of the nodes and visits about 24 thousand edge entries, roughly 0.15% of one full-graph pass. Every method then matches or beats full PPR: text+graph+type gains +6.26 against +5.90, and text+generic +3.07 against +2.19. A truncated walk stays closer to the seeds, and on Prime that seems to be what helps.
+- **Even ε 1e-4 is enough for the defaults.** It touches about 700 nodes and visits about 3 thousand edges. At this ε the fixed formula picks γ 0, so the seed-adjacency bonus does all the work: +1.32 against +1.15 with full PPR. The PPR score starts to matter for the trained scorers only from ε 1e-5.
+- **MAG has not been measured with push yet.** It needs an A6000 run, and its best γ was at the edge of the grid. Whether the same ε holds on a citation graph with large hubs is the open question.
+
+For Gleaph, this suggests a graph stage made of forward push with a per-query budget (ε, or equivalently a cap on edge visits; about 1e-5 here) plus the seed-adjacency bonus, which is cheap enough for one query call.

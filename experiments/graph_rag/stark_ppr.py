@@ -198,6 +198,8 @@ def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace, scope: str = "f
         seeds[ids, k] = w / w.sum()
     if scope == "local":
         return local_ppr(ix, seeds, args)
+    if scope.startswith("push:"):
+        return push_ppr(ix, seeds, args, scope)
     if ix.gpu_adj is not None:
         import torch
 
@@ -214,7 +216,7 @@ def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace, scope: str = "f
     return r, (ix.adj @ (seeds > 0).astype(np.float32)) > 0
 
 
-LOCAL_STATS: list[tuple[int, int]] = []  # (subgraph nodes, subgraph directed entries) per query
+LOCAL_STATS: dict[str, list[tuple[int, int]]] = {}  # scope -> (nodes, directed edge entries) per query
 
 
 def local_ppr(ix: Index, seeds: np.ndarray, args: argparse.Namespace) -> tuple[np.ndarray, np.ndarray]:
@@ -250,8 +252,53 @@ def local_ppr(ix: Index, seeds: np.ndarray, args: argparse.Namespace) -> tuple[n
         r = m * ((1 - args.restart) * step(inv[:, None] * r) + args.restart * sd)
     nodes = to_np(m.sum(0))
     entries = to_np((step(m) * m).sum(0))
-    LOCAL_STATS.extend(zip(nodes.astype(int).tolist(), entries.astype(int).tolist()))
+    LOCAL_STATS.setdefault("local", []).extend(zip(nodes.astype(int).tolist(), entries.astype(int).tolist()))
     return to_np(r), to_np(reach1)
+
+
+def push_ppr(ix: Index, seeds: np.ndarray, args: argparse.Namespace, scope: str) -> tuple[np.ndarray, np.ndarray]:
+    """Forward-push approximate PPR (Andersen, Chung and Lang 2006) with threshold eps = the number
+    after "push:": a node pushes while its residual exceeds eps times its degree. The work per query
+    is bounded by about 1 / (eps * restart) edge visits whatever the graph's size. Rounds are
+    synchronous (every active node pushes at once) and run for a batch of queries together on the
+    full matrix; the cost logged per query is what a push over the stored adjacency would pay:
+    the nodes it touches and the sum of the degrees of the nodes it pushes from."""
+    eps = float(scope.split(":", 1)[1])
+    gpu = ix.gpu_adj is not None
+    if gpu:
+        import torch
+
+        a, inv = ix.gpu_adj
+        res = torch.from_numpy(seeds).to(a.device)
+        deg = torch.from_numpy(ix.degree.astype(np.float32)).to(a.device)
+        step = lambda x: a @ x
+        zeros = torch.zeros_like
+        to_np = lambda x: x.cpu().numpy()
+    else:
+        res, inv, deg = seeds.copy(), ix.inv_degree, ix.degree.astype(np.float32)
+        step = lambda x: ix.adj @ x
+        zeros = np.zeros_like
+        to_np = lambda x: x
+    pr = zeros(res)
+    touched = res > 0
+    work = zeros(res[0])
+    thresh = eps * deg[:, None]
+    for _ in range(args.push_rounds):
+        active = (res > thresh) & (deg[:, None] > 0)
+        if not bool(active.any()):
+            break
+        act = active.float() if gpu else active.astype(np.float32)
+        out = res * act
+        work = work + (deg[:, None] * act).sum(0)
+        pr = pr + args.restart * out
+        spread = (1 - args.restart) * step(inv[:, None] * out)
+        res = res - out + spread
+        touched = touched | (spread > 0)
+    seed_on = (torch.from_numpy(seeds).to(a.device) > 0).float() if gpu else (seeds > 0).astype(np.float32)
+    reach1 = step(seed_on) > 0
+    nodes = to_np(touched.sum(0))
+    LOCAL_STATS.setdefault(scope, []).extend(zip(nodes.astype(int).tolist(), to_np(work).astype(int).tolist()))
+    return to_np(pr), to_np(reach1)
 
 
 def metrics(ranked: np.ndarray, gold: list[int]) -> dict[str, float]:
@@ -343,7 +390,8 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=20)
     parser.add_argument("--restart", type=float, default=0.15)
     parser.add_argument("--iters", type=int, default=20)
-    parser.add_argument("--ppr-scope", nargs="+", choices=["full", "local"], default=["full"])
+    parser.add_argument("--ppr-scope", nargs="+", default=["full"], help="full, local, or push:<eps>")
+    parser.add_argument("--push-rounds", type=int, default=100)
     parser.add_argument("--local-hops", type=int, default=2)
     parser.add_argument("--local-iters", type=int, default=5)
     parser.add_argument("--query-batch", type=int, default=256, help="queries per PPR batch (memory: nodes x batch floats)")
@@ -491,11 +539,12 @@ def main() -> None:
         for s in ("test", "human", "val"):
             m = by_set[s]
             print(f"| {name} | {s} | {100 * m['hit@1']:.2f} | {100 * m['hit@5']:.2f} | {100 * m['recall@20']:.2f} | {100 * m['mrr']:.2f} |")
-    if LOCAL_STATS:
-        st = np.array(LOCAL_STATS)
-        print(f"\nlocal PPR ({args.local_hops} hops, {args.local_iters} iterations) per query: subgraph nodes median {np.median(st[:, 0]):.0f}, "
-              f"p90 {np.percentile(st[:, 0], 90):.0f}, max {st[:, 0].max():.0f}; entries median {np.median(st[:, 1]):.0f}, "
-              f"p90 {np.percentile(st[:, 1], 90):.0f}, max {st[:, 1].max():.0f}; whole graph {ix.n} nodes, {int(ix.adj.data.sum())} edge entries with multiplicity (entries above count the same way)")
+    for scope, stats in LOCAL_STATS.items():
+        st = np.array(stats)
+        what = f"{args.local_hops} hops, {args.local_iters} iterations: subgraph" if scope == "local" else "touched"
+        print(f"\n{scope} ({what}) per query: nodes median {np.median(st[:, 0]):.0f}, p90 {np.percentile(st[:, 0], 90):.0f}, "
+              f"max {st[:, 0].max():.0f}; edge entries median {np.median(st[:, 1]):.0f}, p90 {np.percentile(st[:, 1], 90):.0f}, "
+              f"max {st[:, 1].max():.0f}; whole graph {ix.n} nodes, {int(ix.adj.data.sum())} edge entries with multiplicity")
     if deltas:
         print("\nMRR vs cc, paired bootstrap (mean diff [95% CI]):\n")
         for (key, s), (d, lo, hi) in deltas.items():
