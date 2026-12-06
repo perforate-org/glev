@@ -6,7 +6,9 @@
 //! also available, so a pack with unquantized layers can separate implementation error from
 //! quantization error.
 
-use crate::kernels::{axpy, dot_f32, gelu, gelu_erf, gemv_f32_blocked, layer_norm, quantize_row};
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+use crate::kernels::axpy;
+use crate::kernels::{dot_f32, gelu, gelu_erf, gemv_f32_blocked, layer_norm, quantize_row};
 use crate::tiled_gemv::PackedDense;
 
 /// Tokens per projection tile (the packed GEMV kernel's batch).
@@ -74,6 +76,7 @@ impl Projection {
 
     /// Projects one tile: `x` is `[TILE][cols]`, `out` is `[TILE][rows]`. Lanes at or after
     /// `valid` are padding; their outputs are unspecified.
+    #[inline]
     fn apply_tile(&self, x: &[f32], valid: usize, scratch: &mut TileScratch, out: &mut [f32]) {
         match self {
             Self::Int8(packed) => {
@@ -151,6 +154,7 @@ impl Rope {
     }
 
     /// Rotates every head of `values` (`[seq][heads * head_dim]`) in place (half-split pairs).
+    #[inline]
     fn apply(&self, values: &mut [f32], seq: usize, heads: usize) {
         let half = self.half;
         let head_dim = 2 * half;
@@ -171,6 +175,7 @@ impl Rope {
 }
 
 /// In-place softmax (divides by the sum; the routing model's validated variant).
+#[inline]
 pub(crate) fn softmax(row: &mut [f32]) {
     let max = row
         .iter()
@@ -185,10 +190,133 @@ pub(crate) fn softmax(row: &mut [f32]) {
     }
 }
 
+/// `scores[key] = dot(query, keys[key]) * scale` for every key row of `keys`.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline]
+fn attention_scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32]) {
+    for (score, key) in scores.iter_mut().zip(keys.chunks_exact(query.len())) {
+        *score = dot_f32(query, key) * scale;
+    }
+}
+
+/// Host version of the score loop: four keys at a time with independent accumulators, so the
+/// additions of one dot product no longer wait on each other. Each dot keeps
+/// [`dot_f32`]'s order (four lane sums over whole chunks, lanes added 0 + 1 + 2 + 3, then the
+/// tail), so the scores are bit-identical to the canister's.
+#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+#[inline]
+fn attention_scores(query: &[f32], keys: &[f32], scale: f32, scores: &mut [f32]) {
+    let dim = query.len();
+    let (query_chunks, query_tail) = query.as_chunks::<4>();
+    let mut score_groups = scores.chunks_exact_mut(4);
+    let mut key_groups = keys.chunks_exact(4 * dim);
+    for (group, rows) in (&mut score_groups).zip(&mut key_groups) {
+        let mut acc = [[0.0f32; 4]; 4];
+        let mut key_rows = rows.chunks_exact(dim).map(|row| row.as_chunks::<4>().0);
+        let (Some(k0), Some(k1), Some(k2), Some(k3)) = (
+            key_rows.next(),
+            key_rows.next(),
+            key_rows.next(),
+            key_rows.next(),
+        ) else {
+            continue;
+        };
+        for ((((q, k0), k1), k2), k3) in query_chunks.iter().zip(k0).zip(k1).zip(k2).zip(k3) {
+            for lane in 0..4 {
+                acc[0][lane] += q[lane] * k0[lane];
+                acc[1][lane] += q[lane] * k1[lane];
+                acc[2][lane] += q[lane] * k2[lane];
+                acc[3][lane] += q[lane] * k3[lane];
+            }
+        }
+        for ((score, acc), row) in group.iter_mut().zip(&acc).zip(rows.chunks_exact(dim)) {
+            let mut total = acc[0] + acc[1] + acc[2] + acc[3];
+            for (q, k) in query_tail.iter().zip(&row[dim - query_tail.len()..]) {
+                total += q * k;
+            }
+            *score = total * scale;
+        }
+    }
+    for (score, key) in score_groups
+        .into_remainder()
+        .iter_mut()
+        .zip(key_groups.remainder().chunks_exact(dim))
+    {
+        *score = dot_f32(query, key) * scale;
+    }
+}
+
+/// `out = sum over keys of weights[key] * values[key]`, accumulated in key order.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline]
+fn attention_values(weights: &[f32], values: &[f32], out: &mut [f32]) {
+    out.fill(0.0);
+    for (weight, row) in weights.iter().zip(values.chunks_exact(out.len())) {
+        axpy(*weight, row, out);
+    }
+}
+
+/// Host version of the value loop: sixteen output columns stay in registers across all keys.
+/// Every column still adds `weight * value` key by key from zero, as [`axpy`] does, so the result
+/// is bit-identical to the canister's.
+#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+#[inline]
+fn attention_values(weights: &[f32], values: &[f32], out: &mut [f32]) {
+    const COLUMNS: usize = 16;
+    let dim = out.len();
+    let mut start = 0;
+    for chunk in out.chunks_mut(COLUMNS) {
+        let width = chunk.len();
+        let mut acc = [0.0f32; COLUMNS];
+        for (weight, row) in weights.iter().zip(values.chunks_exact(dim)) {
+            for (acc, value) in acc.iter_mut().zip(&row[start..start + width]) {
+                *acc += weight * value;
+            }
+        }
+        chunk.copy_from_slice(&acc[..width]);
+        start += width;
+    }
+}
+
 /// Runs one encoder layer over `x` (`[seq][hidden]`) in place. The caller guarantees the shapes:
 /// `x.len() == seq * hidden`, `rope` built for at least `seq` tokens, and projections of shapes
 /// `[3h, h]`, `[h, h]`, `[2f, h]`, `[h, f]`.
 pub fn run_layer(
+    spec: &LayerSpec,
+    layer: &LayerWeights<'_>,
+    x: &mut [f32],
+    seq: usize,
+    rope: &Rope,
+) {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: the CPU supports AVX2 (checked above).
+        unsafe { run_layer_avx2(spec, layer, x, seq, rope) };
+        return;
+    }
+    run_layer_body(spec, layer, x, seq, rope);
+}
+
+/// [`run_layer_body`] compiled with AVX2 so a native client's f32 loops use 256-bit vectors.
+/// Rust never fuses a multiply and an add, and each lane still computes the same operations in the
+/// same order, so the result is bit-identical to the baseline build and to the canister.
+///
+/// # Safety
+/// The CPU supports AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn run_layer_avx2(
+    spec: &LayerSpec,
+    layer: &LayerWeights<'_>,
+    x: &mut [f32],
+    seq: usize,
+    rope: &Rope,
+) {
+    run_layer_body(spec, layer, x, seq, rope);
+}
+
+#[inline(always)]
+fn run_layer_body(
     spec: &LayerSpec,
     layer: &LayerWeights<'_>,
     x: &mut [f32],
@@ -259,16 +387,11 @@ pub fn run_layer(
                 Some(window) => (query.saturating_sub(window), (query + window + 1).min(seq)),
                 None => (0, seq),
             };
-            for key in lo..hi {
-                let k_row = &kh[base + key * head_dim..base + (key + 1) * head_dim];
-                scores[key - lo] = dot_f32(q_row, k_row) * scale;
-            }
+            let keys = &kh[base + lo * head_dim..base + hi * head_dim];
+            attention_scores(q_row, keys, scale, &mut scores[..hi - lo]);
             softmax(&mut scores[..hi - lo]);
-            out_row.fill(0.0);
-            for key in lo..hi {
-                let v_row = &vh[base + key * head_dim..base + (key + 1) * head_dim];
-                axpy(scores[key - lo], v_row, &mut out_row);
-            }
+            let values = &vh[base + lo * head_dim..base + hi * head_dim];
+            attention_values(&scores[..hi - lo], values, &mut out_row);
             let dst = query * hidden + head * head_dim;
             attn[dst..dst + head_dim].copy_from_slice(&out_row);
         }
@@ -317,6 +440,50 @@ pub fn run_layer(
             .zip(&down4[..valid * hidden])
         {
             *dst += add;
+        }
+    }
+}
+
+#[cfg(test)]
+mod attention_tests {
+    use super::{attention_scores, attention_values};
+    use crate::kernels::{axpy, dot_f32};
+
+    fn values(seed: u64, len: usize) -> Vec<f32> {
+        let mut state = seed;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                ((state % 20_001) as f32 - 10_000.0) / 3_333.0
+            })
+            .collect()
+    }
+
+    /// The host loops against the canister's per-key `dot_f32` and `axpy`, bit for bit, at key
+    /// counts that leave every remainder of the four-key groups and dims with a tail.
+    #[test]
+    fn host_attention_loops_match_the_per_key_kernels_bit_for_bit() {
+        for dim in [64, 30, 16] {
+            for keys in [1, 4, 7, 129, 512] {
+                let query = values(dim as u64, dim);
+                let key_rows = values(keys as u64 * 31, keys * dim);
+                let mut scores = vec![0.0f32; keys];
+                attention_scores(&query, &key_rows, 0.125, &mut scores);
+                for (key, score) in scores.iter().enumerate() {
+                    let expected = dot_f32(&query, &key_rows[key * dim..(key + 1) * dim]) * 0.125;
+                    assert_eq!(score.to_bits(), expected.to_bits(), "dim {dim} key {key}");
+                }
+                let mut out = vec![0.0f32; dim];
+                attention_values(&scores, &key_rows, &mut out);
+                let mut expected = vec![0.0f32; dim];
+                for (weight, row) in scores.iter().zip(key_rows.chunks_exact(dim)) {
+                    axpy(*weight, row, &mut expected);
+                }
+                let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&out), bits(&expected), "dim {dim} keys {keys}");
+            }
         }
     }
 }

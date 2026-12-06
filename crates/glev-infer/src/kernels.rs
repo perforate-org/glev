@@ -20,6 +20,7 @@ pub fn row_scales(weights: &[f32], rows: usize, cols: usize) -> (Vec<i8>, Vec<f3
 }
 
 /// Quantize one activation row to INT8; returns the row scale.
+#[inline]
 pub fn quantize_row(values: &[f32], out: &mut [i8]) -> f32 {
     let max_abs = values.iter().fold(0f32, |acc, value| acc.max(value.abs()));
     let scale = (max_abs / 127.0).max(1e-8);
@@ -165,6 +166,7 @@ pub fn gemv_i8(
 }
 
 /// In-place LayerNorm over one hidden row (no bias; ModernBERT layer norms are bias-free).
+#[inline]
 pub fn layer_norm(row: &mut [f32], weight: &[f32], eps: f32) {
     let n = row.len() as f32;
     let mean = row.iter().sum::<f32>() / n;
@@ -182,27 +184,32 @@ pub fn gelu(value: f32) -> f32 {
 }
 
 /// Exact GELU, `x * Phi(x)` with the error function (PyTorch's default `nn.GELU()`).
+#[inline(always)]
 pub fn gelu_erf(value: f32) -> f32 {
     0.5 * value * (1.0 + erf(value * std::f32::consts::FRAC_1_SQRT_2))
 }
 
-/// Error function in f64 arithmetic (Numerical Recipes `erfc` Chebyshev fit, |relative error|
-/// below 1.2e-7 everywhere), rounded to f32.
+/// Error function in f32 arithmetic: the rational approximation XLA and Eigen use for f32
+/// (`x * P(x^2) / Q(x^2)` on `x` clamped to [-4, 4], |error| about 1e-7 against the exact value).
+/// It is branch-free plain arithmetic, so the compiler vectorizes GELU over a whole activation row
+/// and every target (wasm or native) computes the same bits.
+#[inline(always)]
 pub fn erf(value: f32) -> f32 {
-    let x = f64::from(value);
-    let z = x.abs();
-    let t = 1.0 / (1.0 + 0.5 * z);
-    let poly = -z * z - 1.265_512_23
-        + t * (1.000_023_68
-            + t * (0.374_091_96
-                + t * (0.096_784_18
-                    + t * (-0.186_288_06
-                        + t * (0.278_868_07
-                            + t * (-1.135_203_98
-                                + t * (1.488_515_87 + t * (-0.822_152_23 + t * 0.170_872_77))))))));
-    let erfc = t * crate::math::exp_f64(poly);
-    let result = if x >= 0.0 { 1.0 - erfc } else { erfc - 1.0 };
-    result as f32
+    let x = value.clamp(-4.0, 4.0);
+    let x2 = x * x;
+    let mut p = -2.726_142_3e-10f32;
+    p = p * x2 + 2.770_681_4e-8;
+    p = p * x2 + -2.101_024_e-6;
+    p = p * x2 + -5.692_506_4e-5;
+    p = p * x2 + -7.349_906_3e-4;
+    p = p * x2 + -2.954_600_1e-3;
+    p = p * x2 + -1.609_603_3e-2;
+    let mut q = -1.456_607_2e-5f32;
+    q = q * x2 + -2.133_740_6e-4;
+    q = q * x2 + -1.682_827e-3;
+    q = q * x2 + -7.373_329_2e-3;
+    q = q * x2 + -1.426_474e-2;
+    x * p / q
 }
 
 /// In-place softmax over a score row.
@@ -228,6 +235,7 @@ pub fn softmax(row: &mut [f32]) {
     all(target_arch = "wasm32", target_feature = "simd128"),
     allow(dead_code)
 )]
+#[inline]
 fn dot_f32_lanes(left: &[f32], right: &[f32]) -> f32 {
     let len = left.len().min(right.len());
     let (left_chunks, left_tail) = left[..len].as_chunks::<4>();
@@ -902,5 +910,42 @@ mod tests {
             };
             assert_eq!(value.to_bits(), expected.to_bits(), "row {row}");
         }
+    }
+}
+
+#[cfg(test)]
+mod erf_tests {
+    use super::erf;
+
+    /// The previous f64 Numerical Recipes fit (relative error below 1.2e-7) as the oracle.
+    fn erf_f64(x: f64) -> f64 {
+        let z = x.abs();
+        let t = 1.0 / (1.0 + 0.5 * z);
+        let poly = -z * z - 1.265_512_23
+            + t * (1.000_023_68
+                + t * (0.374_091_96
+                    + t * (0.096_784_18
+                        + t * (-0.186_288_06
+                            + t * (0.278_868_07
+                                + t * (-1.135_203_98
+                                    + t * (1.488_515_87
+                                        + t * (-0.822_152_23 + t * 0.170_872_77))))))));
+        let erfc = t * poly.exp();
+        if x >= 0.0 { 1.0 - erfc } else { erfc - 1.0 }
+    }
+
+    #[test]
+    fn erf_matches_the_f64_fit_to_f32_precision() {
+        let mut worst = 0.0f64;
+        for step in -80_000..=80_000 {
+            let x = step as f32 / 10_000.0;
+            let error = (f64::from(erf(x)) - erf_f64(f64::from(x))).abs();
+            worst = worst.max(error);
+        }
+        assert!(worst < 5e-7, "max |error| {worst}");
+        assert_eq!(erf(0.0), 0.0);
+        assert_eq!(erf(100.0), erf(4.0));
+        assert!(erf(f32::NAN).is_nan());
+        eprintln!("erf max |error| {worst:e}");
     }
 }

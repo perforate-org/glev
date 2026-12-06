@@ -33,9 +33,11 @@ pub fn gemv4(
     }
 }
 
-/// Host (non-wasm) version of the tiled reference, written so the compiler vectorizes the 16-byte
-/// runs of the packed layout. Integer accumulation makes it bit-identical to the reference; it
-/// exists so native evaluation over large corpora is practical.
+/// Host (non-wasm) version of the tiled reference, so native evaluation and client-side document
+/// embedding over large corpora are practical. Integer accumulation makes every variant
+/// bit-identical to the reference whatever the summation order: x86-64 uses `pmaddwd` (AVX2 when
+/// the CPU has it, otherwise SSE2, which every x86-64 CPU has), aarch64 NEON widening multiplies,
+/// and other hosts a loop the compiler vectorizes.
 #[cfg(not(target_arch = "wasm32"))]
 fn gemv4_host(
     packed: &[i8],
@@ -47,23 +49,218 @@ fn gemv4_host(
     cols: usize,
 ) {
     let chunks = cols / 16;
+    assert!(
+        packed.len() >= rows * cols
+            && scales.len() >= rows
+            && x.len() >= 4 * cols
+            && x_scales.len() >= 4
+            && out.len() >= 4 * rows,
+        "gemv4 operands are shorter than rows x cols"
+    );
     for block in 0..rows / 4 {
-        for token in 0..4 {
+        let weights = &packed[block * chunks * 64..(block + 1) * chunks * 64];
+        let sums = host::block_sums(weights, x, cols);
+        for (token, sums) in sums.iter().enumerate() {
+            for (lane, total) in sums.iter().enumerate() {
+                let row = block * 4 + lane;
+                out[token * rows + row] = *total as f32 * scales[row] * x_scales[token];
+            }
+        }
+    }
+}
+
+/// Integer dot products of one packed 4-row block with the four token rows: `sums[token][lane]`.
+/// `weights` is the block (`cols / 16` chunks of 4 x 16 bytes) and `x` is `[4][cols]`.
+#[cfg(not(target_arch = "wasm32"))]
+mod host {
+    pub(super) fn block_sums(weights: &[i8], x: &[i8], cols: usize) -> [[i32; 4]; 4] {
+        #[cfg(target_arch = "x86_64")]
+        {
+            if std::arch::is_x86_feature_detected!("avx2") {
+                // SAFETY: the CPU supports AVX2 (checked above); `gemv4_host` checked the lengths.
+                return unsafe { x86::block_sums_avx2(weights, x, cols) };
+            }
+            // SAFETY: SSE2 is part of the x86-64 baseline; `gemv4_host` checked the lengths.
+            unsafe { x86::block_sums_sse2(weights, x, cols) }
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            // SAFETY: NEON is part of the aarch64 baseline; `gemv4_host` checked the lengths.
+            unsafe { arm::block_sums_neon(weights, x, cols) }
+        }
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        portable(weights, x, cols)
+    }
+
+    #[cfg(any(test, not(any(target_arch = "x86_64", target_arch = "aarch64"))))]
+    pub(super) fn portable(weights: &[i8], x: &[i8], cols: usize) -> [[i32; 4]; 4] {
+        let mut sums = [[0i32; 4]; 4];
+        for (token, sums) in sums.iter_mut().enumerate() {
             let x_row = &x[token * cols..(token + 1) * cols];
-            for lane in 0..4 {
-                // Sixteen independent partial sums, reduced once per row: vectorizes cleanly.
+            for (lane, total) in sums.iter_mut().enumerate() {
                 let mut acc = [0i32; 16];
                 for (chunk, xs) in x_row.as_chunks::<16>().0.iter().enumerate() {
-                    let base = (block * chunks + chunk) * 64 + lane * 16;
-                    let weights = &packed[base..base + 16];
-                    for ((slot, w), v) in acc.iter_mut().zip(weights).zip(xs) {
+                    let base = chunk * 64 + lane * 16;
+                    for ((slot, w), v) in acc.iter_mut().zip(&weights[base..base + 16]).zip(xs) {
                         *slot += i32::from(*w) * i32::from(*v);
                     }
                 }
-                let index = block * 4 + lane;
-                let total: i32 = acc.iter().sum();
-                out[token * rows + index] = total as f32 * scales[index] * x_scales[token];
+                *total = acc.iter().sum();
             }
+        }
+        sums
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    mod x86 {
+        use std::arch::x86_64::*;
+
+        /// Sign-extends the 16 bytes at `ptr` to two vectors of eight i16 (SSE2 only).
+        #[inline(always)]
+        unsafe fn widen(ptr: *const i8) -> (__m128i, __m128i) {
+            // SAFETY: the caller guarantees 16 readable bytes at `ptr`.
+            unsafe {
+                let bytes = _mm_loadu_si128(ptr.cast());
+                (
+                    _mm_srai_epi16(_mm_unpacklo_epi8(bytes, bytes), 8),
+                    _mm_srai_epi16(_mm_unpackhi_epi8(bytes, bytes), 8),
+                )
+            }
+        }
+
+        #[inline(always)]
+        unsafe fn total(sum: __m128i) -> i32 {
+            let mut lanes = [0i32; 4];
+            // SAFETY: `lanes` is 16 writable bytes.
+            unsafe { _mm_storeu_si128(lanes.as_mut_ptr().cast(), sum) };
+            lanes[0]
+                .wrapping_add(lanes[1])
+                .wrapping_add(lanes[2])
+                .wrapping_add(lanes[3])
+        }
+
+        /// # Safety
+        /// `weights` holds `cols / 16 * 64` bytes and `x` holds `4 * cols` bytes.
+        pub(super) unsafe fn block_sums_sse2(
+            weights: &[i8],
+            x: &[i8],
+            cols: usize,
+        ) -> [[i32; 4]; 4] {
+            let mut sums = [[0i32; 4]; 4];
+            // SAFETY: every load reads 16 bytes inside `weights` or `x` (caller's lengths).
+            unsafe {
+                for pair in 0..2 {
+                    let mut acc = [[_mm_setzero_si128(); 4]; 2];
+                    for chunk in 0..cols / 16 {
+                        let mut w = [(_mm_setzero_si128(), _mm_setzero_si128()); 4];
+                        for (lane, w) in w.iter_mut().enumerate() {
+                            *w = widen(weights.as_ptr().add(chunk * 64 + lane * 16));
+                        }
+                        for (slot, acc) in acc.iter_mut().enumerate() {
+                            let token = 2 * pair + slot;
+                            let (x_lo, x_hi) = widen(x.as_ptr().add(token * cols + chunk * 16));
+                            for (acc, (w_lo, w_hi)) in acc.iter_mut().zip(&w) {
+                                *acc = _mm_add_epi32(
+                                    *acc,
+                                    _mm_add_epi32(
+                                        _mm_madd_epi16(*w_lo, x_lo),
+                                        _mm_madd_epi16(*w_hi, x_hi),
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                    for (slot, acc) in acc.iter().enumerate() {
+                        for (lane, acc) in acc.iter().enumerate() {
+                            sums[2 * pair + slot][lane] = total(*acc);
+                        }
+                    }
+                }
+            }
+            sums
+        }
+
+        /// # Safety
+        /// The CPU supports AVX2, `weights` holds `cols / 16 * 64` bytes and `x` holds
+        /// `4 * cols` bytes.
+        #[target_feature(enable = "avx2")]
+        pub(super) unsafe fn block_sums_avx2(
+            weights: &[i8],
+            x: &[i8],
+            cols: usize,
+        ) -> [[i32; 4]; 4] {
+            let mut acc = [[_mm256_setzero_si256(); 4]; 4];
+            // SAFETY: every load reads 16 bytes inside `weights` or `x` (caller's lengths).
+            unsafe {
+                for chunk in 0..cols / 16 {
+                    let mut w = [_mm256_setzero_si256(); 4];
+                    for (lane, w) in w.iter_mut().enumerate() {
+                        *w = _mm256_cvtepi8_epi16(_mm_loadu_si128(
+                            weights.as_ptr().add(chunk * 64 + lane * 16).cast(),
+                        ));
+                    }
+                    for (token, acc) in acc.iter_mut().enumerate() {
+                        let xv = _mm256_cvtepi8_epi16(_mm_loadu_si128(
+                            x.as_ptr().add(token * cols + chunk * 16).cast(),
+                        ));
+                        for (acc, w) in acc.iter_mut().zip(&w) {
+                            *acc = _mm256_add_epi32(*acc, _mm256_madd_epi16(*w, xv));
+                        }
+                    }
+                }
+            }
+            let mut sums = [[0i32; 4]; 4];
+            for (sums, acc) in sums.iter_mut().zip(&acc) {
+                for (total, acc) in sums.iter_mut().zip(acc) {
+                    let halves = _mm_add_epi32(
+                        _mm256_castsi256_si128(*acc),
+                        _mm256_extracti128_si256(*acc, 1),
+                    );
+                    // SAFETY: SSE2 is available wherever AVX2 is.
+                    *total = unsafe { super::x86::total(halves) };
+                }
+            }
+            sums
+        }
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    mod arm {
+        use std::arch::aarch64::*;
+
+        /// # Safety
+        /// `weights` holds `cols / 16 * 64` bytes and `x` holds `4 * cols` bytes.
+        pub(super) unsafe fn block_sums_neon(
+            weights: &[i8],
+            x: &[i8],
+            cols: usize,
+        ) -> [[i32; 4]; 4] {
+            let mut sums = [[0i32; 4]; 4];
+            // SAFETY: every load reads 16 bytes inside `weights` or `x` (caller's lengths).
+            unsafe {
+                let mut acc = [[vdupq_n_s32(0); 4]; 4];
+                for chunk in 0..cols / 16 {
+                    let mut w = [vdupq_n_s8(0); 4];
+                    for (lane, w) in w.iter_mut().enumerate() {
+                        *w = vld1q_s8(weights.as_ptr().add(chunk * 64 + lane * 16));
+                    }
+                    for (token, acc) in acc.iter_mut().enumerate() {
+                        let xv = vld1q_s8(x.as_ptr().add(token * cols + chunk * 16));
+                        let x_lo = vget_low_s8(xv);
+                        for (acc, w) in acc.iter_mut().zip(&w) {
+                            // i8 x i8 products fit i16; pairs are widened into i32 before adding.
+                            *acc = vpadalq_s16(*acc, vmull_s8(vget_low_s8(*w), x_lo));
+                            *acc = vpadalq_s16(*acc, vmull_high_s8(*w, xv));
+                        }
+                    }
+                }
+                for (sums, acc) in sums.iter_mut().zip(&acc) {
+                    for (total, acc) in sums.iter_mut().zip(acc) {
+                        *total = vaddvq_s32(*acc);
+                    }
+                }
+            }
+            sums
         }
     }
 }
@@ -245,6 +442,49 @@ mod mlp_tile_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The host kernels against the scalar reference at the bekko shapes, extreme values included.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn host_kernel_is_bit_identical_to_the_reference() {
+        let mut state = 0x1234_5678_9ABC_DEF1u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for (rows, cols) in [(1152, 384), (384, 384), (2304, 384), (384, 1152), (4, 16)] {
+            let mut values: Vec<i8> = (0..rows * cols).map(|_| next() as i8).collect();
+            let mut x: Vec<i8> = (0..4 * cols).map(|_| next() as i8).collect();
+            // Worst case for 16-bit intermediates: every product is (-128) * (-128).
+            values[..cols].fill(i8::MIN);
+            x[..cols].fill(i8::MIN);
+            let scales: Vec<f32> = (0..rows).map(|row| 0.001 + row as f32 * 1e-6).collect();
+            let x_scales = [0.5f32, 0.031, 1.7, 0.0002];
+            let packed = glev_kernels_pack::pack_rows_4(&values, rows, cols);
+            let mut host = vec![0f32; 4 * rows];
+            gemv4_host(&packed, &scales, &x, &x_scales, &mut host, rows, cols);
+            let mut reference = vec![0f32; 4 * rows];
+            glev_kernels_simd::gemv::gemv4_tiled_reference(
+                &packed,
+                &scales,
+                &x,
+                &x_scales,
+                &mut reference,
+                rows,
+                cols,
+            );
+            let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&host), bits(&reference), "{rows}x{cols}");
+            let block = &packed[..cols / 16 * 64];
+            assert_eq!(
+                host::block_sums(block, &x, cols),
+                host::portable(block, &x, cols),
+                "{rows}x{cols}"
+            );
+        }
+    }
 
     #[test]
     fn seam_matches_scalar_reference() {
