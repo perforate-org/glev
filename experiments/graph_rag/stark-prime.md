@@ -6,15 +6,15 @@ Command (Mac, MPS, bekko-a8m 512 tokens):
 python experiments/graph_rag/stark_ppr.py --name prime --skb-root target/stark/skb --qa-dir target/stark/qa --model target/bekko/model --device mps --cache target/stark/cache-prime --linear
 ```
 
-Wall time 686 s (doc export, BM25 and embedding cached from an earlier run; embedding all 129,375 nodes took about 3.5 min). Linear scorer trained on 3,000 random train queries.
+Wall time 766 s (doc export, BM25 and embedding cached from an earlier run; embedding all 129,375 nodes took about 3.5 min). Linear scorer trained on 3,000 random train queries.
 
 STaRK-prime: 129375 nodes, 129375 candidates; alpha 0.7, seeds 20, restart 0.15, iters 20; queries val 2241, test 2801, human 98, train 3000
 
 | method | set | Hit@1 | Hit@5 | Recall@20 | MRR |
 |---|---|---:|---:|---:|---:|
-| bm25 | test | 12.71 | 27.95 | 31.21 | 19.80 |
+| bm25 | test | 12.75 | 27.92 | 31.25 | 19.83 |
 | bm25 | human | 22.45 | 41.84 | 42.32 | 30.37 |
-| bm25 | val | 13.25 | 27.22 | 31.31 | 19.97 |
+| bm25 | val | 13.21 | 27.18 | 31.34 | 19.94 |
 | dense | test | 11.92 | 27.70 | 31.07 | 19.22 |
 | dense | human | 19.39 | 31.63 | 32.41 | 25.34 |
 | dense | val | 10.93 | 26.19 | 30.79 | 18.30 |
@@ -24,22 +24,22 @@ STaRK-prime: 129375 nodes, 129375 candidates; alpha 0.7, seeds 20, restart 0.15,
 | cc+ppr (gamma 0.5) | test | 11.82 | 31.92 | 36.76 | 21.22 |
 | cc+ppr (gamma 0.5) | human | 21.43 | 34.69 | 40.13 | 28.62 |
 | cc+ppr (gamma 0.5) | val | 12.36 | 30.48 | 36.49 | 21.07 |
-| linear text+graph+type (l2 0.0001, 1 ep) | test | 16.07 | 40.77 | 47.47 | 27.19 |
+| linear text+graph+type (l2 0.0001, 1 ep) | test | 16.07 | 40.74 | 47.46 | 27.20 |
 | linear text+graph+type (l2 0.0001, 1 ep) | human | 21.43 | 42.86 | 46.84 | 31.93 |
-| linear text+graph+type (l2 0.0001, 1 ep) | val | 15.89 | 39.00 | 46.09 | 26.40 |
-| linear text+graph (l2 0.0, 1 ep) | test | 15.82 | 38.56 | 45.01 | 26.43 |
-| linear text+graph (l2 0.0, 1 ep) | human | 20.41 | 41.84 | 44.34 | 30.39 |
-| linear text+graph (l2 0.0, 1 ep) | val | 15.04 | 36.77 | 43.20 | 25.20 |
+| linear text+graph+type (l2 0.0001, 1 ep) | val | 15.89 | 39.00 | 46.10 | 26.40 |
+| linear text+graph (l2 0.0, 1 ep) | test | 15.85 | 38.70 | 44.72 | 26.45 |
+| linear text+graph (l2 0.0, 1 ep) | human | 21.43 | 41.84 | 44.38 | 31.07 |
+| linear text+graph (l2 0.0, 1 ep) | val | 15.35 | 36.81 | 43.36 | 25.39 |
 | linear text+type (l2 0.0, 3 ep) | test | 13.82 | 32.56 | 37.43 | 22.54 |
 | linear text+type (l2 0.0, 3 ep) | human | 26.53 | 39.80 | 42.93 | 32.81 |
 | linear text+type (l2 0.0, 3 ep) | val | 14.41 | 32.71 | 38.02 | 22.99 |
 
 MRR vs cc, paired bootstrap (mean diff [95% CI]):
 
-- linear text+graph+type (l2 0.0001, 1 ep), test: +5.89 [+4.79, +6.97]
+- linear text+graph+type (l2 0.0001, 1 ep), test: +5.90 [+4.80, +6.98]
 - linear text+graph+type (l2 0.0001, 1 ep), human: +3.11 [-0.76, +7.43]
-- linear text+graph (l2 0.0, 1 ep), test: +5.14 [+4.11, +6.18]
-- linear text+graph (l2 0.0, 1 ep), human: +1.57 [-2.81, +6.15]
+- linear text+graph (l2 0.0, 1 ep), test: +5.16 [+4.12, +6.18]
+- linear text+graph (l2 0.0, 1 ep), human: +2.24 [-1.82, +6.62]
 - linear text+type (l2 0.0, 3 ep), test: +1.25 [+0.60, +1.86]
 - linear text+type (l2 0.0, 3 ep), human: +3.99 [+1.38, +7.08]
 

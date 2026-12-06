@@ -7,9 +7,11 @@ of the text) is searched by BM25 and bekko-a8m, the two lists are fused by a con
 (alpha * dense + (1 - alpha) * BM25, each min-max normalised over its top 100, as Gleaph's default
 fusion), and then:
 
-- `cc+ppr`: the cc top `--seeds` nodes seed a Personalized PageRank over every SKB edge made
-  undirected (restart `--restart`, `--iters` power iterations, seeds weighted by their cc score);
-  final score = minmax(cc) + gamma * minmax(PPR) over the candidates, gamma picked on val.
+- `cc+ppr`: the cc top `--seeds` nodes of any type seed a Personalized PageRank over every SKB edge
+  made undirected (restart `--restart`, `--iters` power iterations, seeds weighted by their cc
+  score); final score = minmax(cc) + gamma * minmax(PPR) over the candidates, gamma picked on val.
+  Every node's text is searched for the seeds (an author or a field of study can match the query in
+  STaRK-MAG), while the ranking itself is over the candidates (papers in MAG, everything in Prime).
 - `linear`: a linear scorer over the union of the cc and PPR top 100, with structural features
   (seed or not, edges to seeds by edge type, two-hop reach, degree, node type) on top of the BM25,
   dense, cc and PPR scores. Trained on the train split (listwise softmax), L2 picked on val.
@@ -63,6 +65,8 @@ def load_qa(qa_dir: Path, name: str) -> tuple[dict, dict[str, list[int]]]:
 
 
 class Index:
+    """Text of every node (BM25 and bekko), the undirected graph, and which nodes are candidates."""
+
     def __init__(self, skb, args: argparse.Namespace) -> None:
         self.n = skb.num_nodes()
         cache = args.cache
@@ -70,89 +74,121 @@ class Index:
         self.candidates = np.zeros(self.n, dtype=bool)
         self.candidates[np.array(skb.candidate_ids)] = True
         self.cand_ids = np.flatnonzero(self.candidates)
-        docs_path = cache / "docs.jsonl"  # candidate nodes only, in id order
+        docs_path = cache / "docs-all.jsonl"
         if not docs_path.exists():
             with docs_path.open("w", encoding="utf-8") as f:
-                for i in self.cand_ids:
-                    f.write(json.dumps(skb.get_doc_info(int(i), add_rel=False, compact=False), ensure_ascii=False) + "\n")
-            log(f"wrote {len(self.cand_ids)} docs")
-        self.docs = [json.loads(l) for l in docs_path.open(encoding="utf-8")]
+                for i in range(self.n):
+                    f.write(json.dumps(skb.get_doc_info(i, add_rel=False, compact=False), ensure_ascii=False) + "\n")
+            log(f"wrote {self.n} docs")
 
         import bm25s
 
+        docs = [json.loads(l) for l in docs_path.open(encoding="utf-8")]
         self.bm25 = bm25s.BM25()
-        self.bm25.index(bm25s.tokenize(self.docs, stopwords="en", show_progress=False), show_progress=False)
+        self.bm25.index(bm25s.tokenize(docs, stopwords="en", show_progress=False), show_progress=False)
         log("bm25 indexed")
 
         from sentence_transformers import SentenceTransformer
 
         self.model = SentenceTransformer(args.model, device=args.device)
         self.model.max_seq_length = args.max_seq
-        emb = cache / f"emb-{args.max_seq}.npy"
+        emb = cache / f"emb-all-{args.max_seq}.npy"
         if not emb.exists():
-            out = np.lib.format.open_memmap(emb.with_suffix(".tmp.npy"), mode="w+", dtype=np.float16, shape=(len(self.docs), 384))
-            for start in range(0, len(self.docs), 10000):
-                block = self.model.encode(self.docs[start : start + 10000], batch_size=args.batch, normalize_embeddings=True,
+            out = np.lib.format.open_memmap(emb.with_suffix(".tmp.npy"), mode="w+", dtype=np.float16, shape=(self.n, 384))
+            for start in range(0, self.n, 10000):
+                block = self.model.encode(docs[start : start + 10000], batch_size=args.batch, normalize_embeddings=True,
                                           show_progress_bar=False, convert_to_numpy=True)
                 out[start : start + len(block)] = block.astype(np.float16)
-                log(f"embedded {start + len(block)}/{len(self.docs)}")
+                log(f"embedded {start + len(block)}/{self.n}")
             out.flush()
             del out
             emb.with_suffix(".tmp.npy").rename(emb)
-        self.cand_vectors = np.load(emb).astype(np.float32)
+        del docs
+        self.vectors = np.load(emb)  # float16; scored in float32 chunks
 
-        src, dst = (np.asarray(t) for t in skb.edge_index)
-        types = np.asarray(skb.edge_types)
+        src, dst = (np.asarray(t).astype(np.int32) for t in skb.edge_index)
+        types = np.asarray(skb.edge_types).astype(np.int8)
         both_src, both_dst = np.concatenate([src, dst]), np.concatenate([dst, src])
         both_t = np.concatenate([types, types])
+        del src, dst
         self.n_types = int(types.max()) + 1
         ones = np.ones(len(both_src), dtype=np.float32)
         self.adj = sp.csr_matrix((ones, (both_src, both_dst)), shape=(self.n, self.n))
-        self.adj_by_type = [sp.csr_matrix((ones[both_t == t], (both_src[both_t == t], both_dst[both_t == t])),
-                                          shape=(self.n, self.n)) for t in range(self.n_types)]
+        self.adj_by_type = []
+        for t in range(self.n_types):
+            m = both_t == t
+            self.adj_by_type.append(sp.csr_matrix((ones[m], (both_src[m], both_dst[m])), shape=(self.n, self.n)))
+        del both_src, both_dst, both_t, ones
         self.degree = np.asarray(self.adj.sum(axis=1)).ravel()
-        inv = np.where(self.degree > 0, 1.0 / np.maximum(self.degree, 1), 0.0).astype(np.float32)
-        self.walk_t = (sp.diags(inv) @ self.adj).T.tocsr()  # column-stochastic transition
+        self.inv_degree = np.where(self.degree > 0, 1.0 / np.maximum(self.degree, 1), 0.0).astype(np.float32)
         self.node_types = np.asarray(skb.node_types)
         self.n_node_types = int(self.node_types.max()) + 1
-        log(f"graph: {self.n} nodes, {self.adj.nnz} directed entries, {self.n_types} edge types")
+        log(f"graph: {self.n} nodes, {self.adj.nnz} directed entries, {self.n_types} edge types, "
+            f"{len(self.cand_ids)} candidates")
+
+    def dense_top(self, q: np.ndarray, chunk: int = 131072) -> tuple[list, list]:
+        """Per query, the top DEPTH (ids, cosines) over all nodes and over candidates."""
+        best_all = [(np.empty(0, np.int64), np.empty(0, np.float32))] * len(q)
+        best_cand = list(best_all)
+        merge = lambda old, ids, s: (lambda i, v: (i[np.argsort(-v)[:DEPTH]], np.sort(v)[::-1][:DEPTH]))(
+            np.concatenate([old[0], ids]), np.concatenate([old[1], s]))
+        for start in range(0, self.n, chunk):
+            sims = np.asarray(self.vectors[start : start + chunk], dtype=np.float32) @ q.T
+            cand = self.candidates[start : start + chunk]
+            for k in range(len(q)):
+                col = sims[:, k]
+                top = np.argpartition(-col, min(DEPTH, len(col) - 1))[:DEPTH]
+                best_all[k] = merge(best_all[k], top + start, col[top])
+                if cand.all():
+                    best_cand[k] = best_all[k]
+                elif cand.any():
+                    ci = np.flatnonzero(cand)
+                    cv = col[ci]
+                    top = np.argpartition(-cv, min(DEPTH, len(cv) - 1))[:DEPTH]
+                    best_cand[k] = merge(best_cand[k], ci[top] + start, cv[top])
+        return best_all, best_cand
+
+
+def fuse(b_ids: np.ndarray, b_s: np.ndarray, d_ids: np.ndarray, d_s: np.ndarray, alpha: float):
+    b = dict(zip(b_ids.tolist(), minmax(b_s.astype(np.float32)).tolist()))
+    d = dict(zip(d_ids.tolist(), minmax(d_s.astype(np.float32)).tolist()))
+    cc = {u: alpha * d.get(u, 0.0) + (1 - alpha) * b.get(u, 0.0) for u in set(b) | set(d)}
+    ids = np.array(sorted(cc, key=lambda u: -cc[u])[:DEPTH])
+    return b, d, cc, ids
 
 
 def first_stage(ix: Index, queries: list[str], alpha: float) -> list[dict]:
-    """Per query: BM25 / dense / cc top-100 as (ids, scores) over candidate nodes."""
+    """Per query: BM25 / dense / cc top-100 over the candidates (the ranking), and the cc top over
+    every node (the PPR seeds; the same list when every node is a candidate)."""
     import bm25s
 
     out = []
     tokens = bm25s.tokenize(queries, stopwords="en", show_progress=False)
-    docs, scores = ix.bm25.retrieve(tokens, k=DEPTH, show_progress=False, n_threads=4)
+    docs, scores = ix.bm25.retrieve(tokens, k=DEPTH * 10, show_progress=False, n_threads=4)
     q = ix.model.encode(queries, batch_size=64, normalize_embeddings=True, show_progress_bar=False, convert_to_numpy=True)
+    dense_all, dense_cand = ix.dense_top(q.astype(np.float32))
     for k in range(len(queries)):
-        b_ids, b_s = ix.cand_ids[docs[k][:DEPTH]], scores[k][:DEPTH]
-        sims = ix.cand_vectors @ q[k]
-        top = np.argpartition(-sims, DEPTH)[:DEPTH]
-        top = top[np.argsort(-sims[top])]
-        d_ids = ix.cand_ids[top]
-        d_s = sims[top]
-        b = dict(zip(b_ids.tolist(), minmax(b_s.astype(np.float32)).tolist()))
-        d = dict(zip(d_ids.tolist(), minmax(d_s).tolist()))
-        units = set(b) | set(d)
-        cc = {u: alpha * d.get(u, 0.0) + (1 - alpha) * b.get(u, 0.0) for u in units}
-        cc_ids = np.array(sorted(cc, key=lambda u: -cc[u])[:DEPTH])
-        out.append({"bm25": b_ids, "dense": d_ids, "cc": cc_ids, "cc_s": np.array([cc[u] for u in cc_ids], dtype=np.float32),
-                    "b": b, "d": d, "ccmap": cc})
+        keep = ix.candidates[docs[k]]
+        b_ids, b_s = docs[k][keep][:DEPTH], scores[k][keep][:DEPTH]
+        d_ids, d_s = dense_cand[k]
+        b, d, cc, cc_ids = fuse(b_ids, b_s, d_ids, d_s, alpha)
+        _, _, cc_all, seed_ids = fuse(docs[k][:DEPTH], scores[k][:DEPTH], *dense_all[k], alpha)
+        out.append({"bm25": b_ids, "dense": d_ids, "cc": cc_ids, "b": b, "d": d, "ccmap": cc,
+                    "seeds": seed_ids, "seed_s": np.array([cc_all[u] for u in seed_ids], dtype=np.float32)})
     return out
 
 
 def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace) -> np.ndarray:
-    """PPR vectors (nodes x queries) seeded by each query's cc top `--seeds`, weighted by cc."""
+    """PPR vectors (nodes x queries) seeded by each query's cc top `--seeds` over all nodes,
+    weighted by cc. The graph is undirected, so P^T r = A D^-1 r."""
     seeds = np.zeros((ix.n, len(firsts)), dtype=np.float32)
     for k, f in enumerate(firsts):
-        ids, s = f["cc"][: args.seeds], f["cc_s"][: args.seeds]
+        ids, s = f["seeds"][: args.seeds], f["seed_s"][: args.seeds]
         w = s + 1e-6
         seeds[ids, k] = w / w.sum()
     r = seeds.copy()
     for _ in range(args.iters):
-        r = (1 - args.restart) * (ix.walk_t @ r) + args.restart * seeds
+        r = (1 - args.restart) * (ix.adj @ (ix.inv_degree[:, None] * r)) + args.restart * seeds
     return r
 
 
@@ -184,7 +220,7 @@ def mixed(c: dict, gamma: float) -> np.ndarray:
 def features(ix: Index, f: dict, c: dict, seeds_n: int) -> np.ndarray:
     """Features of the candidates `c["units"]` for the linear scorer."""
     units = c["units"]
-    seeds = f["cc"][:seeds_n]
+    seeds = f["seeds"][:seeds_n]
     s = np.zeros(ix.n, dtype=np.float32)
     s[seeds] = 1.0
     hop1_t = np.stack([ix.adj_by_type[t][units] @ s for t in range(ix.n_types)], axis=1)
@@ -243,6 +279,7 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=20)
     parser.add_argument("--restart", type=float, default=0.15)
     parser.add_argument("--iters", type=int, default=20)
+    parser.add_argument("--query-batch", type=int, default=256, help="queries per PPR batch (memory: nodes x batch floats)")
     parser.add_argument("--linear", action="store_true")
     parser.add_argument("--max-train", type=int, default=3000)
     parser.add_argument("--out", type=Path, default=None)
@@ -272,15 +309,15 @@ def main() -> None:
     for split in needed:
         qids = splits[split]
         firsts[split], comp[split], feats[split] = [], [], []
-        for start in range(0, len(qids), 256):
-            batch = qids[start : start + 256]
+        for start in range(0, len(qids), args.query_batch):
+            batch = qids[start : start + args.query_batch]
             fs = first_stage(ix, [rows[q][0] for q in batch], args.alpha)
             p = ppr(ix, fs, args)
             for k, f in enumerate(fs):
                 c = compact(ix, f, p[:, k])
                 if args.linear:
                     feats[split].append(features(ix, f, c, args.seeds))
-                for key in ("b", "d", "ccmap"):
+                for key in ("b", "d", "ccmap", "seed_s"):
                     del f[key]
                 firsts[split].append(f)
                 comp[split].append(c)
