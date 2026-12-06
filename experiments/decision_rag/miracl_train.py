@@ -4,7 +4,8 @@ languages without building each language's index.
 
 MIRACL's train split judges ~10 passages per query (positives and hard negatives drawn by the
 annotation pool), and the Cohere/miracl-{lang}-queries-22-12 datasets carry those passages' text,
-so no corpus is needed. Writes one JSON line per query:
+so no corpus is needed. (Those sets now answer 401; the 2026-12-06 run read
+crystina-z/miracl_bm25_negative, same columns, negatives drawn from BM25's top 100.) Writes one JSON line per query:
 {"lang", "qid", "query", "passages": [text], "gold": [0|1]}, passages as `run.Corpus.passage_text`
 formats them ("(title) text"). Keeps up to `--per-lang` queries per language with at least one
 positive and one negative, in a seeded random order. Needs `datasets`; runs where Hugging Face is
