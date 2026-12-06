@@ -121,6 +121,14 @@ class Index:
         del both_src, both_dst, both_t, ones
         self.degree = np.asarray(self.adj.sum(axis=1)).ravel()
         self.inv_degree = np.where(self.degree > 0, 1.0 / np.maximum(self.degree, 1), 0.0).astype(np.float32)
+        self.gpu_adj = None
+        if str(args.device).startswith("cuda"):
+            import torch
+
+            a = torch.sparse_csr_tensor(torch.from_numpy(self.adj.indptr.astype(np.int64)),
+                                        torch.from_numpy(self.adj.indices.astype(np.int64)),
+                                        torch.from_numpy(self.adj.data), size=(self.n, self.n)).to(args.device)
+            self.gpu_adj = (a, torch.from_numpy(self.inv_degree).to(args.device))
         self.node_types = np.asarray(skb.node_types)
         self.n_node_types = int(self.node_types.max()) + 1
         log(f"graph: {self.n} nodes, {self.adj.nnz} directed entries, {self.n_types} edge types, "
@@ -164,7 +172,7 @@ def first_stage(ix: Index, queries: list[str], alpha: float) -> list[dict]:
 
     out = []
     tokens = bm25s.tokenize(queries, stopwords="en", show_progress=False)
-    docs, scores = ix.bm25.retrieve(tokens, k=DEPTH * 10, show_progress=False, n_threads=4)
+    docs, scores = ix.bm25.retrieve(tokens, k=DEPTH * 10, show_progress=False, n_threads=8)
     q = ix.model.encode(queries, batch_size=64, normalize_embeddings=True, show_progress_bar=False, convert_to_numpy=True)
     dense_all, dense_cand = ix.dense_top(q.astype(np.float32))
     for k in range(len(queries)):
@@ -178,18 +186,29 @@ def first_stage(ix: Index, queries: list[str], alpha: float) -> list[dict]:
     return out
 
 
-def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace) -> np.ndarray:
+def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace) -> tuple[np.ndarray, np.ndarray]:
     """PPR vectors (nodes x queries) seeded by each query's cc top `--seeds` over all nodes,
-    weighted by cc. The graph is undirected, so P^T r = A D^-1 r."""
+    weighted by cc, and which nodes are one hop from a seed. The graph is undirected, so
+    P^T r = A D^-1 r. Runs on the GPU when `--device` is cuda."""
     seeds = np.zeros((ix.n, len(firsts)), dtype=np.float32)
     for k, f in enumerate(firsts):
         ids, s = f["seeds"][: args.seeds], f["seed_s"][: args.seeds]
         w = s + 1e-6
         seeds[ids, k] = w / w.sum()
+    if ix.gpu_adj is not None:
+        import torch
+
+        a, inv = ix.gpu_adj
+        sd = torch.from_numpy(seeds).to(a.device)
+        r = sd.clone()
+        for _ in range(args.iters):
+            r = (1 - args.restart) * (a @ (inv[:, None] * r)) + args.restart * sd
+        reach1 = (a @ (sd > 0).float()) > 0
+        return r.cpu().numpy(), reach1.cpu().numpy()
     r = seeds.copy()
     for _ in range(args.iters):
         r = (1 - args.restart) * (ix.adj @ (ix.inv_degree[:, None] * r)) + args.restart * seeds
-    return r
+    return r, (ix.adj @ (seeds > 0).astype(np.float32)) > 0
 
 
 def metrics(ranked: np.ndarray, gold: list[int]) -> dict[str, float]:
@@ -217,7 +236,7 @@ def mixed(c: dict, gamma: float) -> np.ndarray:
     return c["units"][np.argsort(-score)][:DEPTH]
 
 
-def features(ix: Index, f: dict, c: dict, seeds_n: int) -> np.ndarray:
+def features(ix: Index, f: dict, c: dict, seeds_n: int, reach1: np.ndarray) -> np.ndarray:
     """Features of the candidates `c["units"]` for the linear scorer."""
     units = c["units"]
     seeds = f["seeds"][:seeds_n]
@@ -225,7 +244,6 @@ def features(ix: Index, f: dict, c: dict, seeds_n: int) -> np.ndarray:
     s[seeds] = 1.0
     hop1_t = np.stack([ix.adj_by_type[t][units] @ s for t in range(ix.n_types)], axis=1)
     hop1 = ix.adj[units] @ s
-    reach1 = (ix.adj @ s) > 0
     hop2 = (ix.adj[units] @ reach1.astype(np.float32)) > 0
     is_seed = s[units]
     nt = np.eye(ix.n_node_types, dtype=np.float32)[ix.node_types[units]]
@@ -312,11 +330,11 @@ def main() -> None:
         for start in range(0, len(qids), args.query_batch):
             batch = qids[start : start + args.query_batch]
             fs = first_stage(ix, [rows[q][0] for q in batch], args.alpha)
-            p = ppr(ix, fs, args)
+            p, reach1 = ppr(ix, fs, args)
             for k, f in enumerate(fs):
                 c = compact(ix, f, p[:, k])
                 if args.linear:
-                    feats[split].append(features(ix, f, c, args.seeds))
+                    feats[split].append(features(ix, f, c, args.seeds, reach1[:, k]))
                 for key in ("b", "d", "ccmap", "seed_s"):
                     del f[key]
                 firsts[split].append(f)
