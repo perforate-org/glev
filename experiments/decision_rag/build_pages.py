@@ -9,7 +9,12 @@ every page is whole whether it was judged or not.
 
 Reads the subset directory (corpus.jsonl, queries.jsonl, qrels/test.tsv) and the cached corpus
 shards (`*miracl-corpus-v1.0-LANG_docs-N.jsonl.gz`), writes the same BEIR layout to `--out` with
-passages ordered by page, then by passage number. Standard library only.
+passages ordered by page, then by passage number.
+
+`--split` handles corpora of whole documents judged as a whole (MLDR): each document becomes a
+page, cut into passages at paragraph breaks (at least `--min-chars`, at most `--max-chars`), ids
+`DOC#k`. The qrels keep the document ids, so run.py scores them with `--level page`. Standard
+library only.
 """
 
 from __future__ import annotations
@@ -30,13 +35,67 @@ def passage_number(docid: str) -> int:
     return int(number) if number.isdigit() else 0
 
 
+def split_document(text: str, min_chars: int, max_chars: int) -> list[str]:
+    """Paragraph-sized passages: short paragraphs are joined, long ones cut."""
+    out: list[str] = []
+    current = ""
+    for paragraph in (p.strip() for p in text.split("\n")):
+        if not paragraph:
+            continue
+        while len(paragraph) > max_chars:
+            if current:
+                out.append(current)
+                current = ""
+            out.append(paragraph[:max_chars])
+            paragraph = paragraph[max_chars:]
+        current = f"{current}\n{paragraph}" if current else paragraph
+        if len(current) >= min_chars:
+            out.append(current)
+            current = ""
+    if current:
+        out.append(current)
+    return out
+
+
+def split_corpus(args: argparse.Namespace) -> None:
+    args.out.mkdir(parents=True, exist_ok=True)
+    pages = passages = 0
+    with (args.subset / "corpus.jsonl").open(encoding="utf-8") as f, (args.out / "corpus.jsonl").open("w", encoding="utf-8") as out:
+        for line in f:
+            doc = json.loads(line)
+            text = doc["text"]
+            title = doc.get("title", "")
+            first, _, _ = text.partition("\n")
+            if not title and len(first.strip()) <= 100:
+                title = first.strip()
+            for k, passage in enumerate(split_document(text, args.min_chars, args.max_chars)):
+                out.write(json.dumps({"_id": f"{doc['_id']}#{k}", "title": title, "text": passage}, ensure_ascii=False) + "\n")
+                passages += 1
+            pages += 1
+    shutil.copy(args.subset / "queries.jsonl", args.out / "queries.jsonl")
+    (args.out / "qrels").mkdir(exist_ok=True)
+    shutil.copy(args.subset / "qrels" / "test.tsv", args.out / "qrels" / "test.tsv")
+    meta = {"source": str(args.subset), "split": True, "pages": pages, "passages": passages,
+            "min_chars": args.min_chars, "max_chars": args.max_chars}
+    (args.out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    print(json.dumps(meta))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--subset", type=Path, required=True, help="concorde eval dataset dir, e.g. target/eval-datasets/miracl-ja")
-    parser.add_argument("--shards", type=Path, required=True, help="directory holding the cached corpus shards")
-    parser.add_argument("--lang", required=True)
+    parser.add_argument("--shards", type=Path, help="directory holding the cached corpus shards")
+    parser.add_argument("--lang")
+    parser.add_argument("--split", action="store_true", help="split whole documents (MLDR) instead")
+    parser.add_argument("--min-chars", type=int, default=400)
+    parser.add_argument("--max-chars", type=int, default=1200)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.split:
+        split_corpus(args)
+        return
+    if args.shards is None or args.lang is None:
+        parser.error("--shards and --lang are required without --split")
 
     pages: set[str] = set()
     with (args.subset / "corpus.jsonl").open(encoding="utf-8") as f:
