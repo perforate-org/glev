@@ -1113,3 +1113,71 @@ mod attention_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod numerics_tests {
+    use super::{Activation, LayerSpec, LayerWeights, Projection, Rope, run_layer};
+
+    /// Output bits of a small layer (global and sliding) with synthetic weights. When this
+    /// changes, the embeddings changed: bump [`crate::embedding::EMBEDDING_NUMERICS`] and update
+    /// the expected checksums here.
+    #[test]
+    fn layer_output_bits_match_the_numerics_revision() {
+        assert_eq!(crate::embedding::EMBEDDING_NUMERICS, 2);
+        let (hidden, heads, head_dim, ffn, seq) = (64, 2, 32, 96, 37);
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut projection = |rows: usize, cols: usize| {
+            let values: Vec<i8> = (0..rows * cols)
+                .map(|_| ((next() % 255) as i32 - 127) as i8)
+                .collect();
+            let scales: Vec<f32> = (0..rows)
+                .map(|_| 0.002 + (next() % 100) as f32 / 100_000.0)
+                .collect();
+            Projection::int8(&values, &scales, rows, cols)
+        };
+        let projections = [
+            projection(3 * hidden, hidden),
+            projection(hidden, hidden),
+            projection(2 * ffn, hidden),
+            projection(hidden, ffn),
+        ];
+        let norm: Vec<f32> = (0..hidden).map(|i| 0.8 + (i % 7) as f32 * 0.05).collect();
+        let spec = LayerSpec {
+            hidden,
+            heads,
+            head_dim,
+            ffn,
+            eps: 1e-5,
+            activation: Activation::GeluErf,
+        };
+        let rope = Rope::new(seq, head_dim, 160_000.0);
+        let input: Vec<f32> = (0..seq * hidden)
+            .map(|i| ((i * 7919 % 2001) as f32 - 1000.0) / 500.0)
+            .collect();
+        let mut checksums = Vec::new();
+        for window in [None, Some(8)] {
+            let weights = LayerWeights {
+                attn_norm: Some(&norm),
+                mlp_norm: &norm,
+                projections: &projections,
+                window,
+            };
+            let mut x = input.clone();
+            run_layer(&spec, &weights, &mut x, seq, &rope);
+            checksums.push(x.iter().fold(0u64, |sum, value| {
+                sum.rotate_left(5) ^ u64::from(value.to_bits())
+            }));
+        }
+        assert_eq!(
+            checksums,
+            [15_137_976_838_418_593_522, 6_031_152_557_861_677_819],
+            "output bits changed: bump EMBEDDING_NUMERICS"
+        );
+    }
+}
