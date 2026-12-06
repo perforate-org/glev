@@ -157,6 +157,63 @@ def instructions(inputs: int, dim: int, layers: int, n: int = CANDIDATES) -> int
     return int(1.4 * (macs + layers * per_layer))
 
 
+def fit(train: list[dict], args: argparse.Namespace, seed: int):
+    """Trains one set reranker on `train` (listwise cross-entropy), keeping the best dev loss."""
+    import torch
+
+    torch.manual_seed(seed)
+    rng = random.Random(seed)
+    rows = train[:]
+    rng.shuffle(rows)
+    dev, fit_rows = rows[: max(1, len(rows) // 10)], rows[max(1, len(rows) // 10) :]
+    model = make_model(args.dim, args.layers, args.heads)(train[0]["x"].shape[1])
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
+
+    def loss_of(batch):
+        total = 0.0
+        for r in batch:
+            logits = model(r["x"].unsqueeze(0))[0]
+            target = r["target"] / r["target"].sum()
+            total = total - (target * torch.log_softmax(logits, 0)).sum()
+        return total / len(batch)
+
+    best, best_state = float("inf"), None
+    for _ in range(args.epochs):
+        model.train()
+        rng.shuffle(fit_rows)
+        for start in range(0, len(fit_rows), 16):
+            optimizer.zero_grad()
+            loss = loss_of(fit_rows[start : start + 16])
+            loss.backward()
+            optimizer.step()
+        model.eval()
+        with torch.no_grad():
+            dev_loss = float(loss_of(dev))
+        if dev_loss < best:
+            best, best_state = dev_loss, {k: v.clone() for k, v in model.state_dict().items()}
+    model.load_state_dict(best_state)
+    return model
+
+
+def score(model, rows: list[dict], qrels: dict, level: str) -> tuple[list[dict], list[dict]]:
+    """Metrics of the model's order and of the pool's own order, per test query."""
+    import torch
+
+    model.eval()
+    ours, base = [], []
+    with torch.no_grad():
+        for r in rows:
+            scores = model(r["x"].unsqueeze(0))[0].numpy()
+            order = [r["ids"][i] for i in np.argsort(-scores)]
+            pool = r["ids"]
+            if level == "page":
+                order = list(dict.fromkeys(d.split("#")[0] for d in order))
+                pool = list(dict.fromkeys(d.split("#")[0] for d in pool))
+            ours.append(dr.metrics(order, qrels[r["qid"]]))
+            base.append(dr.metrics(pool, qrels[r["qid"]]))
+    return ours, base
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path, required=True)
@@ -180,8 +237,6 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("student.jsonl"))
     args = parser.parse_args()
 
-    import torch
-
     train, test, qrels, _, _ = build(args)
     train = [r for r in train if r["target"].sum() > 0]
     print(f"train queries with a positive candidate: {len(train)}, test queries: {len(test)}", file=sys.stderr)
@@ -189,56 +244,10 @@ def main() -> None:
         raise SystemExit("too few training queries with a relevant candidate in the top 50")
     inputs = test[0]["x"].shape[1]
 
-    def evaluate(model) -> tuple[list[dict], list[dict]]:
-        model.eval()
-        ours, base = [], []
-        with torch.no_grad():
-            for r in test:
-                scores = model(r["x"].unsqueeze(0))[0].numpy()
-                order = [r["ids"][i] for i in np.argsort(-scores)]
-                if args.level == "page":
-                    order = list(dict.fromkeys(d.split("#")[0] for d in order))
-                    rrf = list(dict.fromkeys(d.split("#")[0] for d in r["ids"]))
-                else:
-                    rrf = r["ids"]
-                ours.append(dr.metrics(order, qrels[r["qid"]]))
-                base.append(dr.metrics(rrf, qrels[r["qid"]]))
-        return ours, base
-
     results = []
     for seed in (int(s) for s in args.train_seeds.split(",")):
-        torch.manual_seed(seed)
-        rng = random.Random(seed)
-        rows = train[:]
-        rng.shuffle(rows)
-        dev, fit = rows[: max(1, len(rows) // 10)], rows[max(1, len(rows) // 10) :]
-        model = make_model(args.dim, args.layers, args.heads)(inputs)
-        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
-
-        def loss_of(batch):
-            total = 0.0
-            for r in batch:
-                logits = model(r["x"].unsqueeze(0))[0]
-                target = r["target"] / r["target"].sum()
-                total = total - (target * torch.log_softmax(logits, 0)).sum()
-            return total / len(batch)
-
-        best, best_state = float("inf"), None
-        for epoch in range(args.epochs):
-            model.train()
-            rng.shuffle(fit)
-            for start in range(0, len(fit), 16):
-                optimizer.zero_grad()
-                loss = loss_of(fit[start : start + 16])
-                loss.backward()
-                optimizer.step()
-            model.eval()
-            with torch.no_grad():
-                dev_loss = float(loss_of(dev))
-            if dev_loss < best:
-                best, best_state = dev_loss, {k: v.clone() for k, v in model.state_dict().items()}
-        model.load_state_dict(best_state)
-        ours, base = evaluate(model)
+        model = fit(train, args, seed)
+        ours, base = score(model, test, qrels, args.level)
         results.append((seed, ours, base))
 
     _, _, base = results[0]
