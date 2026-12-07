@@ -316,8 +316,23 @@ impl EmbeddingModel {
     /// Embeds one tokenized text (special tokens included, e.g. `<bos> ... <eos>`) into an
     /// L2-normalized vector of [`Self::dims`] values.
     pub fn embed_ids(&self, ids: &[u32]) -> Result<Vec<f32>, String> {
-        let hidden = self.cfg.hidden;
+        self.pool(&self.token_vectors(ids)?)
+    }
+
+    /// One forward pass giving both the pooled vector ([`Self::embed_ids`]) and the projected
+    /// late-interaction vectors (`ids.len() x dims` of the head, uncapped). `Err` when the pack
+    /// carries no late-interaction head.
+    pub fn embed_ids_with_late(&self, ids: &[u32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+        let late = self
+            .late
+            .as_ref()
+            .ok_or("this embedding pack has no late-interaction head")?;
         let x = self.token_vectors(ids)?;
+        Ok((self.pool(&x)?, late.project(&x)))
+    }
+
+    fn pool(&self, x: &[f32]) -> Result<Vec<f32>, String> {
+        let hidden = self.cfg.hidden;
         let mut pooled = vec![0.0f32; hidden];
         for row in x.chunks_exact(hidden) {
             for (sum, value) in pooled.iter_mut().zip(row.iter()) {
