@@ -5,7 +5,7 @@
 //! cargo run -p glev-infer --example embedding_bench_assets -- TOKENIZER.json PACK OUT.bin
 //! ```
 
-use glev_infer::assets::Layout;
+use glev_infer::assets;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,13 +20,10 @@ fn main() {
         })
     };
     let (tokenizer, pack) = (read(tokenizer), read(pack));
-    let Some(layout) = Layout::new(tokenizer.len() as u64, pack.len() as u64) else {
+    let Some(image) = assets::image(&tokenizer, &pack) else {
         eprintln!("image too large");
         std::process::exit(1);
     };
-    let mut image = layout.header().to_vec();
-    image.extend_from_slice(&tokenizer);
-    image.extend_from_slice(&pack);
     if let Err(error) = std::fs::write(out, &image) {
         eprintln!("{out}: {error}");
         std::process::exit(1);

@@ -88,6 +88,20 @@ impl Layout {
     }
 }
 
+/// The image holding `tokenizer_json` and `pack`; `None` when it would be too large to address.
+#[must_use]
+pub fn image(tokenizer_json: &[u8], pack: &[u8]) -> Option<Vec<u8>> {
+    let layout = Layout::new(
+        u64::try_from(tokenizer_json.len()).ok()?,
+        u64::try_from(pack.len()).ok()?,
+    )?;
+    let mut image = Vec::with_capacity(usize::try_from(layout.image_len()).ok()?);
+    image.extend_from_slice(&layout.header());
+    image.extend_from_slice(tokenizer_json);
+    image.extend_from_slice(pack);
+    Some(image)
+}
+
 /// Builds the text embedder an image describes, from its two parts.
 ///
 /// # Errors
@@ -101,7 +115,7 @@ pub fn load(tokenizer_json: &[u8], pack: &[u8]) -> Result<crate::text::TextEmbed
 
 #[cfg(test)]
 mod tests {
-    use super::{HEADER_LEN, Layout};
+    use super::{HEADER_LEN, Layout, image};
 
     #[test]
     fn header_round_trips_and_places_the_parts() {
@@ -110,6 +124,16 @@ mod tests {
         assert_eq!(layout.tokenizer(), (HEADER_LEN, 34));
         assert_eq!(layout.pack(), (HEADER_LEN + 34, 107));
         assert_eq!(layout.image_len(), HEADER_LEN + 141);
+    }
+
+    #[test]
+    fn an_image_is_its_header_then_the_two_parts() {
+        let image = image(b"{}", b"pack").expect("image");
+        let header: [u8; HEADER_LEN as usize] =
+            image[..HEADER_LEN as usize].try_into().expect("header");
+        let layout = Layout::parse(&header).expect("layout");
+        assert_eq!(layout.image_len(), image.len() as u64);
+        assert_eq!(&image[HEADER_LEN as usize..], b"{}pack");
     }
 
     #[test]

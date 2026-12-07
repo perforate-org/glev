@@ -3,7 +3,12 @@
 //! ```text
 //! cargo run --release -p glev-infer --example export_embedding_pack -- \
 //!     MODEL_DIR OUT.pack [--table int8|int4|f32] [--layers int8|f32] [--late DIR]
+//!     [--image OUT.glevemb1]
 //! ```
+//!
+//! `--image PATH` also writes the `GLEVEMB1` image a deployment publishes (`glev_infer::assets`):
+//! `MODEL_DIR/tokenizer.json` and the pack behind one header. Gleaph's operator publishes it with
+//! `gleaph-operator release embedding-model`.
 //!
 //! `--late DIR` adds the late-interaction head and codebook for `RERANK` (`glev_infer::late`):
 //! `DIR/quant.json` (`dims`, `centroids`, `bits`, `cap`, `hidden`, `cutoffs`, `weights`),
@@ -235,18 +240,20 @@ fn config_from_hf(hf: &Value) -> Result<Value, String> {
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
-    let usage = "usage: export_embedding_pack MODEL_DIR OUT.pack [--table int8|int4|f32] [--layers int8|f32] [--late DIR]";
+    let usage = "usage: export_embedding_pack MODEL_DIR OUT.pack [--table int8|int4|f32] [--layers int8|f32] [--late DIR] [--image OUT.glevemb1]";
     let model_dir = PathBuf::from(args.next().ok_or(usage)?);
     let out = PathBuf::from(args.next().ok_or(usage)?);
     let mut table_precision = Precision::Int8;
     let mut layer_precision = Precision::Int8;
     let mut late_dir: Option<PathBuf> = None;
+    let mut image_out: Option<PathBuf> = None;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or(usage)?;
         match flag.as_str() {
             "--table" => table_precision = parse_precision(&value)?,
             "--layers" => layer_precision = parse_precision(&value)?,
             "--late" => late_dir = Some(PathBuf::from(value)),
+            "--image" => image_out = Some(PathBuf::from(value)),
             _ => return Err(usage.into()),
         }
     }
@@ -339,6 +346,20 @@ fn run() -> Result<(), String> {
         out.display(),
         manifest_path.display()
     );
+    if let Some(image_out) = image_out {
+        let tokenizer_path = model_dir.join("tokenizer.json");
+        let tokenizer = std::fs::read(&tokenizer_path)
+            .map_err(|error| format!("{}: {error}", tokenizer_path.display()))?;
+        let image = glev_infer::assets::image(&tokenizer, &pack).ok_or("image too large")?;
+        std::fs::write(&image_out, &image)
+            .map_err(|error| format!("{}: {error}", image_out.display()))?;
+        println!(
+            "image {} bytes, sha256 {:x} -> {}",
+            image.len(),
+            Sha256::digest(&image),
+            image_out.display()
+        );
+    }
     Ok(())
 }
 
