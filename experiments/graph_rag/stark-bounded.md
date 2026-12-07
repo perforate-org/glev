@@ -194,6 +194,6 @@ Test MRR for reference:
 | (5, 0.5) = MAG's best | 20.93 |
 
 - **On Prime, an untuned preset is as good as tuning on 500 labels.** Both (0, 0.3) and (0.2, 0.3) are already at 22.5–22.6. Tuning on 5–20 labels gives 22.0–22.2 on average, and 8–14% of draws end below cc. The surface is flat: the whole grid spans about 1.8 MRR. A few labels are mostly noise here.
-- **The preset must not come from MAG.** MAG's best, (5, 0.5), falls below cc on Prime (20.93). Prime's best would cost MAG about 6 points, since MAG's γ curve rises steadily up to 5; see the val curves above.
+- **The preset must not come from MAG.** MAG's best, (5, 0.5), falls below cc on Prime (20.93). Going the other way, Prime's γ 0.2 would cost MAG about 4 val MRR without β (39.25 against 43.59 at γ 5 with push ε 1e-5).
 - **What this means for `gleaph search tune`:** with fewer than about 100–200 labelled queries, it should keep a conservative default unless the gain on the labels is clear, for example a bootstrap interval above zero. The adjacency bonus β about 0.3–0.5 is safe on both graphs. γ is the graph-dependent part.
 - **MAG's curve is not measured yet.** It is the graph where γ matters, and measuring it needs a GPU run. This run fixes only the Prime side.
