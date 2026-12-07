@@ -198,6 +198,8 @@ def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace, scope: str = "f
         seeds[ids, k] = w / w.sum()
     if scope == "local":
         return local_ppr(ix, seeds, args)
+    if scope.startswith("push:"):
+        return push_ppr(ix, seeds, args, scope)
     if ix.gpu_adj is not None:
         import torch
 
@@ -214,7 +216,7 @@ def ppr(ix: Index, firsts: list[dict], args: argparse.Namespace, scope: str = "f
     return r, (ix.adj @ (seeds > 0).astype(np.float32)) > 0
 
 
-LOCAL_STATS: list[tuple[int, int]] = []  # (subgraph nodes, subgraph directed entries) per query
+LOCAL_STATS: dict[str, list[tuple[int, int]]] = {}  # scope -> (nodes, directed edge entries) per query
 
 
 def local_ppr(ix: Index, seeds: np.ndarray, args: argparse.Namespace) -> tuple[np.ndarray, np.ndarray]:
@@ -250,8 +252,53 @@ def local_ppr(ix: Index, seeds: np.ndarray, args: argparse.Namespace) -> tuple[n
         r = m * ((1 - args.restart) * step(inv[:, None] * r) + args.restart * sd)
     nodes = to_np(m.sum(0))
     entries = to_np((step(m) * m).sum(0))
-    LOCAL_STATS.extend(zip(nodes.astype(int).tolist(), entries.astype(int).tolist()))
+    LOCAL_STATS.setdefault("local", []).extend(zip(nodes.astype(int).tolist(), entries.astype(int).tolist()))
     return to_np(r), to_np(reach1)
+
+
+def push_ppr(ix: Index, seeds: np.ndarray, args: argparse.Namespace, scope: str) -> tuple[np.ndarray, np.ndarray]:
+    """Forward-push approximate PPR (Andersen, Chung and Lang 2006) with threshold eps = the number
+    after "push:": a node pushes while its residual exceeds eps times its degree. The work per query
+    is bounded by about 1 / (eps * restart) edge visits whatever the graph's size. Rounds are
+    synchronous (every active node pushes at once) and run for a batch of queries together on the
+    full matrix; the cost logged per query is what a push over the stored adjacency would pay:
+    the nodes it touches and the sum of the degrees of the nodes it pushes from."""
+    eps = float(scope.split(":", 1)[1])
+    gpu = ix.gpu_adj is not None
+    if gpu:
+        import torch
+
+        a, inv = ix.gpu_adj
+        res = torch.from_numpy(seeds).to(a.device)
+        deg = torch.from_numpy(ix.degree.astype(np.float32)).to(a.device)
+        step = lambda x: a @ x
+        zeros = torch.zeros_like
+        to_np = lambda x: x.cpu().numpy()
+    else:
+        res, inv, deg = seeds.copy(), ix.inv_degree, ix.degree.astype(np.float32)
+        step = lambda x: ix.adj @ x
+        zeros = np.zeros_like
+        to_np = lambda x: x
+    pr = zeros(res)
+    touched = res > 0
+    work = zeros(res[0])
+    thresh = eps * deg[:, None]
+    for _ in range(args.push_rounds):
+        active = (res > thresh) & (deg[:, None] > 0)
+        if not bool(active.any()):
+            break
+        act = active.float() if gpu else active.astype(np.float32)
+        out = res * act
+        work = work + (deg[:, None] * act).sum(0)
+        pr = pr + args.restart * out
+        spread = (1 - args.restart) * step(inv[:, None] * out)
+        res = res - out + spread
+        touched = touched | (spread > 0)
+    seed_on = (torch.from_numpy(seeds).to(a.device) > 0).float() if gpu else (seeds > 0).astype(np.float32)
+    reach1 = step(seed_on) > 0
+    nodes = to_np(touched.sum(0))
+    LOCAL_STATS.setdefault(scope, []).extend(zip(nodes.astype(int).tolist(), to_np(work).astype(int).tolist()))
+    return to_np(pr), to_np(reach1)
 
 
 def metrics(ranked: np.ndarray, gold: list[int]) -> dict[str, float]:
@@ -329,6 +376,66 @@ def train_linear(data: list[tuple[np.ndarray, np.ndarray]], l2: float, epochs: i
     return w.detach().numpy()
 
 
+def tune_curve(scope: str, comp: dict, gold: dict, cc_test: list[float], best_g: float, best_b: float,
+               draws: int, sizes: tuple[int, ...] = (5, 10, 20, 50, 100, 200, 500)) -> list[str]:
+    """How many labelled queries tuning gamma and beta needs: draw n val queries at random, pick
+    the grid point with the best MRR on them (ties go to the smaller gamma, then beta), and score
+    that choice on test. Also scores a few untuned presets."""
+    grid = [(g, b) for g in GAMMAS for b in BETAS]
+    val = np.array([[metrics(mixed(c, g, b), gd)["mrr"] for c, gd in zip(comp["val"], gold["val"])] for g, b in grid])
+    test = np.array([np.mean([metrics(mixed(c, g, b), gd)["mrr"] for c, gd in zip(comp["test"], gold["test"])]) for g, b in grid])
+    cc = float(np.mean(cc_test))
+    best = test[grid.index((best_g, best_b))]
+    out = [f"{scope}: tuning gamma/beta from n labelled val queries ({draws} draws), test MRR; cc {100 * cc:.2f}, "
+           f"tuned on all {val.shape[1]} val {100 * best:.2f}, best on test {100 * test.max():.2f}",
+           "", "| labelled queries | mean | p10 | p90 | draws below cc | most picked (gamma, beta) |", "|---:|---:|---:|---:|---:|---|"]
+    rng = np.random.default_rng(7)
+    for n in sizes:
+        if n > val.shape[1]:
+            continue
+        picks = [int(np.argmax(val[:, rng.choice(val.shape[1], n, replace=False)].mean(axis=1))) for _ in range(draws)]
+        got = test[picks]
+        common = max(set(picks), key=picks.count)
+        out.append(f"| {n} | {100 * got.mean():.2f} | {100 * np.percentile(got, 10):.2f} | {100 * np.percentile(got, 90):.2f} | "
+                   f"{100 * np.mean(got < cc):.0f}% | {grid[common]} ({100 * picks.count(common) / draws:.0f}%) |")
+    out += ["", "| preset (gamma, beta) | test MRR |", "|---|---:|"]
+    for g, b in ((0.0, 0.0), (0.0, 0.3), (0.2, 0.3), (0.5, 0.3), (1.0, 0.3), (1.0, 0.5), (2.0, 0.5), (5.0, 0.5)):
+        out.append(f"| ({g}, {b}) | {100 * test[grid.index((g, b))]:.2f} |")
+    return out
+
+
+def partial_report(args: argparse.Namespace, firsts: dict, comp_all: dict, gold: dict) -> None:
+    """Untrained results as soon as val, test and human are done, so a run cut short by a time
+    limit still leaves them: cc, cc+ppr and the fixed formula with gamma/beta picked on val."""
+    lines = ["| method | set | Hit@1 | Hit@5 | Recall@20 | MRR |", "|---|---|---:|---:|---:|---:|"]
+    cc_per = {s: [metrics(f["cc"], g)["mrr"] for f, g in zip(firsts[s], gold[s])] for s in ("test", "human")}
+    rows: dict[str, dict] = {"cc": {s: mean_metrics([metrics(f["cc"], g) for f, g in zip(firsts[s], gold[s])]) for s in ("test", "human")}}
+    deltas = []
+    for scope, comp in comp_all.items():
+        for b_grid, label in ((([0.0]), "cc+ppr"), (BETAS, "fixed")):
+            grid = {(g, b): mean_metrics([metrics(mixed(c, g, b), gd) for c, gd in zip(comp["val"], gold["val"])])["mrr"]
+                    for g in GAMMAS for b in b_grid}
+            g, b = max(grid, key=lambda k: grid[k])
+            key = f"{scope}: {label} (gamma {g}, beta {b})"
+            rows[key] = {}
+            for s in ("test", "human"):
+                per = [metrics(mixed(c, g, b), gd) for c, gd in zip(comp[s], gold[s])]
+                rows[key][s] = mean_metrics(per)
+                d, lo, hi = bootstrap([r["mrr"] for r in per], cc_per[s])
+                deltas.append(f"- {key}, {s}: {100 * d:+.2f} [{100 * lo:+.2f}, {100 * hi:+.2f}]")
+    for key, by in rows.items():
+        for s in ("test", "human"):
+            m = by[s]
+            lines.append(f"| {key} | {s} | {100 * m['hit@1']:.2f} | {100 * m['hit@5']:.2f} | {100 * m['recall@20']:.2f} | {100 * m['mrr']:.2f} |")
+    lines += ["", "MRR vs cc, paired bootstrap:", ""] + deltas
+    for scope, stats in LOCAL_STATS.items():
+        st = np.array(stats)
+        lines.append(f"\n{scope} per query (val, test, human): nodes median {np.median(st[:, 0]):.0f}, p90 {np.percentile(st[:, 0], 90):.0f}; "
+                     f"edge entries median {np.median(st[:, 1]):.0f}, p90 {np.percentile(st[:, 1], 90):.0f}")
+    Path(str(args.out) + ".partial.md").write_text("\n".join(lines) + "\n")
+    log("wrote partial report")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="prime")
@@ -343,11 +450,14 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=20)
     parser.add_argument("--restart", type=float, default=0.15)
     parser.add_argument("--iters", type=int, default=20)
-    parser.add_argument("--ppr-scope", nargs="+", choices=["full", "local"], default=["full"])
+    parser.add_argument("--ppr-scope", nargs="+", default=["full"], help="full, local, or push:<eps>")
+    parser.add_argument("--push-rounds", type=int, default=100)
     parser.add_argument("--local-hops", type=int, default=2)
     parser.add_argument("--local-iters", type=int, default=5)
     parser.add_argument("--query-batch", type=int, default=256, help="queries per PPR batch (memory: nodes x batch floats)")
     parser.add_argument("--linear", action="store_true")
+    parser.add_argument("--tune-curve", action="store_true", help="report how many labelled queries tuning gamma/beta needs")
+    parser.add_argument("--tune-draws", type=int, default=300)
     parser.add_argument("--subsets", nargs="+", default=["text+graph+type", "text+graph", "text+type", "text+generic"])
     parser.add_argument("--save-generic", type=Path, help="write the text+generic weights here (with --linear)")
     parser.add_argument("--apply-generic", type=Path, nargs="*", default=[], help="also score with text+generic weights from these files")
@@ -400,6 +510,8 @@ def main() -> None:
                 firsts[split].append(f)
             log(f"{split}: {start + len(batch)}/{len(qids)}")
         log(f"{split}: {len(qids)} queries first stage + PPR")
+        if args.out and split == "human":
+            partial_report(args, firsts, comp_all, {s: [rows[q][1] for q in splits[s]] for s in ("val", "test", "human")})
 
     gold = {s: [rows[q][1] for q in splits[s]] for s in needed}
     results: dict[str, dict[str, dict[str, float]]] = {}
@@ -407,6 +519,7 @@ def main() -> None:
         results[name] = {s: mean_metrics([metrics(f[name], g) for f, g in zip(firsts[s], gold[s])]) for s in ("val", "test", "human")}
     deltas: dict[tuple[str, str], tuple[float, float, float]] = {}
     val_mrr_all: dict[str, dict[float, float]] = {}
+    tune_lines: list[str] = []
     for scope in args.ppr_scope:
         comp, feats = comp_all[scope], feats_all[scope]
         val_mrr_all[scope] = val_mrr = {g: mean_metrics([metrics(mixed(c, g), gd) for c, gd in zip(comp["val"], gold["val"])])["mrr"]
@@ -424,6 +537,8 @@ def main() -> None:
         results[fixed_key] = {s: mean_metrics([metrics(mixed(c, gamma2, beta), g) for c, g in zip(comp[s], gold[s])])
                               for s in ("val", "test", "human")}
         cc_per = {s: [metrics(f["cc"], g)["mrr"] for f, g in zip(firsts[s], gold[s])] for s in ("test", "human")}
+        if args.tune_curve:
+            tune_lines.extend(tune_curve(scope, comp, gold, cc_per["test"], gamma2, beta, args.tune_draws))
         for s in ("test", "human"):
             deltas[(f"{scope}: cc+ppr (gamma {gamma})", s)] = bootstrap([metrics(mixed(c, gamma), g)["mrr"] for c, g in zip(comp[s], gold[s])], cc_per[s])
             deltas[(fixed_key, s)] = bootstrap([metrics(mixed(c, gamma2, beta), g)["mrr"] for c, g in zip(comp[s], gold[s])], cc_per[s])
@@ -491,11 +606,14 @@ def main() -> None:
         for s in ("test", "human", "val"):
             m = by_set[s]
             print(f"| {name} | {s} | {100 * m['hit@1']:.2f} | {100 * m['hit@5']:.2f} | {100 * m['recall@20']:.2f} | {100 * m['mrr']:.2f} |")
-    if LOCAL_STATS:
-        st = np.array(LOCAL_STATS)
-        print(f"\nlocal PPR ({args.local_hops} hops, {args.local_iters} iterations) per query: subgraph nodes median {np.median(st[:, 0]):.0f}, "
-              f"p90 {np.percentile(st[:, 0], 90):.0f}, max {st[:, 0].max():.0f}; entries median {np.median(st[:, 1]):.0f}, "
-              f"p90 {np.percentile(st[:, 1], 90):.0f}, max {st[:, 1].max():.0f}; whole graph {ix.n} nodes, {int(ix.adj.data.sum())} edge entries with multiplicity (entries above count the same way)")
+    for scope, stats in LOCAL_STATS.items():
+        st = np.array(stats)
+        what = f"{args.local_hops} hops, {args.local_iters} iterations: subgraph" if scope == "local" else "touched"
+        print(f"\n{scope} ({what}) per query: nodes median {np.median(st[:, 0]):.0f}, p90 {np.percentile(st[:, 0], 90):.0f}, "
+              f"max {st[:, 0].max():.0f}; edge entries median {np.median(st[:, 1]):.0f}, p90 {np.percentile(st[:, 1], 90):.0f}, "
+              f"max {st[:, 1].max():.0f}; whole graph {ix.n} nodes, {int(ix.adj.data.sum())} edge entries with multiplicity")
+    if tune_lines:
+        print("\n" + "\n".join(tune_lines))
     if deltas:
         print("\nMRR vs cc, paired bootstrap (mean diff [95% CI]):\n")
         for (key, s), (d, lo, hi) in deltas.items():

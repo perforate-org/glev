@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use crate::encoder::{Activation, LayerSpec, LayerWeights, Projection, Rope, run_layer};
 use crate::kernels::layer_norm;
+use crate::late::{LateConfig, LateInteraction};
 use crate::pack::{Pack, Tensor};
 
 /// Revision of the forward pass's numerics. Two runtimes with the same revision and the same pack
@@ -50,6 +51,9 @@ pub struct EmbeddingConfig {
     pub bos_token_id: u32,
     pub eos_token_id: u32,
     pub pad_token_id: u32,
+    /// The late-interaction head and codebook for `RERANK`, when the pack carries them.
+    #[serde(default)]
+    pub late_interaction: Option<LateConfig>,
 }
 
 /// The token embedding table in whichever precision the pack stores.
@@ -116,6 +120,7 @@ pub struct EmbeddingModel {
     emb_norm: Vec<f32>,
     layers: Vec<Layer>,
     final_norm: Vec<f32>,
+    late: Option<LateInteraction>,
 }
 
 fn take(pack: &mut Pack, name: &str) -> Result<Tensor, String> {
@@ -124,7 +129,7 @@ fn take(pack: &mut Pack, name: &str) -> Result<Tensor, String> {
         .ok_or_else(|| format!("pack has no {name}"))
 }
 
-fn take_vector(pack: &mut Pack, name: &str, len: usize) -> Result<Vec<f32>, String> {
+pub(crate) fn take_vector(pack: &mut Pack, name: &str, len: usize) -> Result<Vec<f32>, String> {
     let values = take(pack, name)?
         .f32()
         .ok_or_else(|| format!("{name}: expected F32"))?;
@@ -265,6 +270,11 @@ impl EmbeddingModel {
         let table = take_table(&mut pack, cfg.vocab, hidden)?;
         let emb_norm = take_vector(&mut pack, "encoder.embeddings.norm.weight", hidden)?;
         let final_norm = take_vector(&mut pack, "encoder.final_norm.weight", hidden)?;
+        let late = cfg
+            .late_interaction
+            .clone()
+            .map(|late| LateInteraction::from_pack(&mut pack, late, hidden))
+            .transpose()?;
         let spec = LayerSpec {
             hidden,
             heads: cfg.heads,
@@ -280,6 +290,7 @@ impl EmbeddingModel {
             emb_norm,
             layers,
             final_norm,
+            late,
         })
     }
 
@@ -297,9 +308,51 @@ impl EmbeddingModel {
         self.table.bytes()
     }
 
+    /// The late-interaction head, when the pack carries one.
+    pub fn late(&self) -> Option<&LateInteraction> {
+        self.late.as_ref()
+    }
+
     /// Embeds one tokenized text (special tokens included, e.g. `<bos> ... <eos>`) into an
     /// L2-normalized vector of [`Self::dims`] values.
     pub fn embed_ids(&self, ids: &[u32]) -> Result<Vec<f32>, String> {
+        self.pool(&self.token_vectors(ids)?)
+    }
+
+    /// One forward pass giving both the pooled vector ([`Self::embed_ids`]) and the projected
+    /// late-interaction vectors (`ids.len() x dims` of the head, uncapped). `Err` when the pack
+    /// carries no late-interaction head.
+    pub fn embed_ids_with_late(&self, ids: &[u32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+        let late = self
+            .late
+            .as_ref()
+            .ok_or("this embedding pack has no late-interaction head")?;
+        let x = self.token_vectors(ids)?;
+        Ok((self.pool(&x)?, late.project(&x)))
+    }
+
+    fn pool(&self, x: &[f32]) -> Result<Vec<f32>, String> {
+        let hidden = self.cfg.hidden;
+        let mut pooled = vec![0.0f32; hidden];
+        for row in x.chunks_exact(hidden) {
+            for (sum, value) in pooled.iter_mut().zip(row.iter()) {
+                *sum += value;
+            }
+        }
+        // Mean pooling then L2 normalization; the 1/seq factor cancels in the normalization.
+        let norm = pooled.iter().map(|value| value * value).sum::<f32>().sqrt();
+        if !norm.is_finite() || norm == 0.0 {
+            return Err("degenerate embedding".into());
+        }
+        for value in &mut pooled {
+            *value /= norm;
+        }
+        Ok(pooled)
+    }
+
+    /// The final token vectors of one tokenized text (`ids.len() x hidden`, row-major, after the
+    /// final norm): what [`Self::embed_ids`] pools and late interaction projects.
+    pub fn token_vectors(&self, ids: &[u32]) -> Result<Vec<f32>, String> {
         let hidden = self.cfg.hidden;
         let seq = ids.len();
         if seq == 0 {
@@ -335,21 +388,9 @@ impl EmbeddingModel {
             };
             run_layer(&self.spec, &weights, &mut x, seq, rope);
         }
-        let mut pooled = vec![0.0f32; hidden];
         for row in x.chunks_exact_mut(hidden) {
             layer_norm(row, &self.final_norm, self.cfg.norm_eps);
-            for (sum, value) in pooled.iter_mut().zip(row.iter()) {
-                *sum += value;
-            }
         }
-        // Mean pooling then L2 normalization; the 1/seq factor cancels in the normalization.
-        let norm = pooled.iter().map(|value| value * value).sum::<f32>().sqrt();
-        if !norm.is_finite() || norm == 0.0 {
-            return Err("degenerate embedding".into());
-        }
-        for value in &mut pooled {
-            *value /= norm;
-        }
-        Ok(pooled)
+        Ok(x)
     }
 }

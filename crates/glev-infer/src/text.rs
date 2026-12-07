@@ -31,6 +31,12 @@ impl TextEmbedder {
         self.model.embed_ids(&self.tokenize(text)?)
     }
 
+    /// The embedding of `text` and its projected late-interaction vectors, in one forward pass
+    /// (see [`EmbeddingModel::embed_ids_with_late`]).
+    pub fn embed_with_late(&self, text: &str) -> Result<(Vec<f32>, Vec<f32>), String> {
+        self.model.embed_ids_with_late(&self.tokenize(text)?)
+    }
+
     pub fn model(&self) -> &EmbeddingModel {
         &self.model
     }
