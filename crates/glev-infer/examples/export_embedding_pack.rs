@@ -348,8 +348,10 @@ fn read_f32(path: &Path, len: usize) -> Result<Vec<f32>, String> {
         return Err(format!("{}: expected {len} f32 values", path.display()));
     }
     Ok(bytes
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
         .collect())
 }
 

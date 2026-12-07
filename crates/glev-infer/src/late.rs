@@ -458,7 +458,12 @@ mod tests {
         assert_eq!(tail.len(), late.tail_words());
         assert_eq!(tail[0], 2);
         let doc = late.unpack(&tail).expect("unpack");
-        for (a, b) in doc.chunks_exact(2).zip(projected.chunks_exact(2)) {
+        for (a, b) in doc
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(projected.as_chunks::<2>().0)
+        {
             assert!(super::dot(a, b) > 0.98, "{a:?} vs {b:?}");
         }
         let q = unit(&[1.0, 0.0]);
