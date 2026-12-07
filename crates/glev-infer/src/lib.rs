@@ -14,6 +14,7 @@ pub mod assets;
 pub mod embedding;
 pub mod encoder;
 pub mod kernels;
+pub mod late;
 pub mod layer;
 pub mod math;
 pub mod model;
