@@ -376,6 +376,38 @@ def train_linear(data: list[tuple[np.ndarray, np.ndarray]], l2: float, epochs: i
     return w.detach().numpy()
 
 
+def partial_report(args: argparse.Namespace, firsts: dict, comp_all: dict, gold: dict) -> None:
+    """Untrained results as soon as val, test and human are done, so a run cut short by a time
+    limit still leaves them: cc, cc+ppr and the fixed formula with gamma/beta picked on val."""
+    lines = ["| method | set | Hit@1 | Hit@5 | Recall@20 | MRR |", "|---|---|---:|---:|---:|---:|"]
+    cc_per = {s: [metrics(f["cc"], g)["mrr"] for f, g in zip(firsts[s], gold[s])] for s in ("test", "human")}
+    rows: dict[str, dict] = {"cc": {s: mean_metrics([metrics(f["cc"], g) for f, g in zip(firsts[s], gold[s])]) for s in ("test", "human")}}
+    deltas = []
+    for scope, comp in comp_all.items():
+        for b_grid, label in ((([0.0]), "cc+ppr"), (BETAS, "fixed")):
+            grid = {(g, b): mean_metrics([metrics(mixed(c, g, b), gd) for c, gd in zip(comp["val"], gold["val"])])["mrr"]
+                    for g in GAMMAS for b in b_grid}
+            g, b = max(grid, key=lambda k: grid[k])
+            key = f"{scope}: {label} (gamma {g}, beta {b})"
+            rows[key] = {}
+            for s in ("test", "human"):
+                per = [metrics(mixed(c, g, b), gd) for c, gd in zip(comp[s], gold[s])]
+                rows[key][s] = mean_metrics(per)
+                d, lo, hi = bootstrap([r["mrr"] for r in per], cc_per[s])
+                deltas.append(f"- {key}, {s}: {100 * d:+.2f} [{100 * lo:+.2f}, {100 * hi:+.2f}]")
+    for key, by in rows.items():
+        for s in ("test", "human"):
+            m = by[s]
+            lines.append(f"| {key} | {s} | {100 * m['hit@1']:.2f} | {100 * m['hit@5']:.2f} | {100 * m['recall@20']:.2f} | {100 * m['mrr']:.2f} |")
+    lines += ["", "MRR vs cc, paired bootstrap:", ""] + deltas
+    for scope, stats in LOCAL_STATS.items():
+        st = np.array(stats)
+        lines.append(f"\n{scope} per query (val, test, human): nodes median {np.median(st[:, 0]):.0f}, p90 {np.percentile(st[:, 0], 90):.0f}; "
+                     f"edge entries median {np.median(st[:, 1]):.0f}, p90 {np.percentile(st[:, 1], 90):.0f}")
+    Path(str(args.out) + ".partial.md").write_text("\n".join(lines) + "\n")
+    log("wrote partial report")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="prime")
@@ -448,6 +480,8 @@ def main() -> None:
                 firsts[split].append(f)
             log(f"{split}: {start + len(batch)}/{len(qids)}")
         log(f"{split}: {len(qids)} queries first stage + PPR")
+        if args.out and split == "human":
+            partial_report(args, firsts, comp_all, {s: [rows[q][1] for q in splits[s]] for s in ("val", "test", "human")})
 
     gold = {s: [rows[q][1] for q in splits[s]] for s in needed}
     results: dict[str, dict[str, dict[str, float]]] = {}
