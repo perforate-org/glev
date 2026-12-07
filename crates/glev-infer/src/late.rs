@@ -64,7 +64,7 @@ fn normalize(v: &mut [f32]) {
 }
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
+    crate::kernels::dot_f32(a, b)
 }
 
 impl LateInteraction {
@@ -197,19 +197,25 @@ impl LateInteraction {
         }
         let codes_at = 1 + self.cfg.cap.div_ceil(2);
         let mut out = vec![0f32; n * dims];
+        let words = self.code_words();
         for (t, v) in out.chunks_exact_mut(dims).enumerate() {
             let id = ((tail[1 + t / 2] >> (16 * (t % 2))) & 0xFFFF) as usize;
             let c = self
                 .centroids
                 .get(id * dims..(id + 1) * dims)
                 .ok_or("late tail: centroid id out of range")?;
-            let code = &tail[codes_at + t * self.code_words()..][..self.code_words()];
-            for (d, (o, cd)) in v.iter_mut().zip(c).enumerate() {
-                let bit = BITS * d;
-                let b = (code[bit / 32] >> (bit % 32)) as usize & (BUCKETS - 1);
-                *o = cd + self.weights[b];
+            let code = &tail[codes_at + t * words..][..words];
+            // Each code word holds 16 dimensions of 2 bits, lowest first.
+            for ((o, cd), word) in v.chunks_mut(16).zip(c.chunks(16)).zip(code) {
+                for (k, (o, cd)) in o.iter_mut().zip(cd).enumerate() {
+                    *o = cd + self.weights[(word >> (2 * k)) as usize & (BUCKETS - 1)];
+                }
             }
-            normalize(v);
+            let norm = dot(v, v).sqrt();
+            if norm > 0.0 && norm.is_finite() {
+                let inv = 1.0 / norm;
+                v.iter_mut().for_each(|x| *x *= inv);
+            }
         }
         Ok(out)
     }
@@ -224,9 +230,14 @@ impl LateInteraction {
 
 /// `sum_q max_d q . d` over row-major `dims`-wide vectors.
 pub fn maxsim(query: &[f32], doc: &[f32], dims: usize) -> f32 {
-    if doc.is_empty() {
+    if doc.is_empty() || dims == 0 {
         return 0.0;
     }
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        maxsim_simd128(query, doc, dims)
+    }
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
     query
         .chunks_exact(dims)
         .map(|q| {
@@ -235,6 +246,59 @@ pub fn maxsim(query: &[f32], doc: &[f32], dims: usize) -> f32 {
                 .fold(f32::NEG_INFINITY, f32::max)
         })
         .sum()
+}
+
+/// [`maxsim`] over vectors loaded once into SIMD lanes, so the inner loop is only multiply-adds
+/// (the sum per pair is in the order of [`crate::kernels::dot_f32`]). The 64-wide head's vectors
+/// are 16 lanes, unrolled, with the document vector held in registers across the query.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+fn maxsim_simd128(query: &[f32], doc: &[f32], dims: usize) -> f32 {
+    if dims == 64 {
+        maxsim_lanes::<16>(query, doc)
+    } else {
+        query
+            .chunks_exact(dims)
+            .map(|q| {
+                doc.chunks_exact(dims)
+                    .map(|d| dot(q, d))
+                    .fold(f32::NEG_INFINITY, f32::max)
+            })
+            .sum()
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+fn maxsim_lanes<const L: usize>(query: &[f32], doc: &[f32]) -> f32 {
+    use core::arch::wasm32::{f32x4, f32x4_add, f32x4_extract_lane, f32x4_mul, f32x4_splat, v128};
+
+    let load = |values: &[f32]| -> Vec<[v128; L]> {
+        values
+            .chunks_exact(4 * L)
+            .map(|row| {
+                let mut lanes = [f32x4_splat(0.0); L];
+                for (lane, c) in lanes.iter_mut().zip(row.chunks_exact(4)) {
+                    *lane = f32x4(c[0], c[1], c[2], c[3]);
+                }
+                lanes
+            })
+            .collect()
+    };
+    let (query, doc) = (load(query), load(doc));
+    let mut best = vec![f32::NEG_INFINITY; query.len()];
+    for d in &doc {
+        for (b, q) in best.iter_mut().zip(&query) {
+            let mut acc = f32x4_splat(0.0);
+            for lane in 0..L {
+                acc = f32x4_add(acc, f32x4_mul(q[lane], d[lane]));
+            }
+            let s = f32x4_extract_lane::<0>(acc)
+                + f32x4_extract_lane::<1>(acc)
+                + f32x4_extract_lane::<2>(acc)
+                + f32x4_extract_lane::<3>(acc);
+            *b = b.max(s);
+        }
+    }
+    best.iter().sum()
 }
 
 /// Ward clustering of `n x dims` vectors down to `k` clusters (scipy's `linkage(method="ward")`

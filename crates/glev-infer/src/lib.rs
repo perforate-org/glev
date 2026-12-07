@@ -27,6 +27,8 @@ pub mod tiled_gemv;
 mod bench;
 #[cfg(feature = "canbench")]
 mod bench_embedding;
+#[cfg(feature = "canbench")]
+mod bench_late;
 
 #[cfg(test)]
 mod tests {
