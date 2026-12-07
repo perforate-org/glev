@@ -153,3 +153,47 @@ All deltas in the table are significant, on human as well as on test. Examples o
 - **The per-query cost hardly depends on the graph.** With ε 1e-5, a query visits about 24 thousand edge entries on Prime (129 thousand nodes) and about 25 thousand on MAG (1.9 million nodes). This is what the 1 / (0.15 ε) bound predicts.
 
 **Conclusion for both graphs:** forward push with ε about 1e-5, which is a budget of about 25–35 thousand edge visits per query, keeps the accuracy of full PPR. γ and β still differ by graph: 0.2 and 0.3 on Prime, 5 and 0.5 on MAG.
+
+## Follow-up: how many labelled queries tuning γ and β needs (Prime, push ε 1e-5)
+
+This was measured on the Mac with no billing, in 310 s:
+
+```
+python experiments/graph_rag/stark_ppr.py --name prime ... --ppr-scope push:1e-5 --push-rounds 30 --tune-curve
+```
+
+The procedure:
+- Draw n val queries at random, 300 times.
+- On each draw, pick the (γ, β) on the grid with the best MRR over those n queries. Ties go to the smaller γ, then the smaller β.
+- Score the pick on test, using all 2801 queries.
+
+Test MRR for reference:
+- cc: 21.29.
+- Tuned on all 2241 val queries: 22.52.
+- Best grid point on test: 22.70.
+
+| labelled queries | mean | p10 | p90 | draws below cc | most picked (γ, β) |
+|---:|---:|---:|---:|---:|---|
+| 5 | 22.03 | 20.93 | 22.66 | 14% | (0.0, 0.5) 21% |
+| 10 | 22.11 | 21.17 | 22.66 | 13% | (0.0, 0.5) 15% |
+| 20 | 22.19 | 21.39 | 22.66 | 8% | (0.0, 0.5) 10% |
+| 50 | 22.20 | 21.39 | 22.66 | 6% | (0.7, 0.5) 8% |
+| 100 | 22.25 | 21.55 | 22.66 | 4% | (0.0, 0.3) 8% |
+| 200 | 22.29 | 21.64 | 22.66 | 2% | (0.2, 0.3) 11% |
+| 500 | 22.46 | 22.13 | 22.70 | 0% | (0.2, 0.3) 25% |
+
+| untuned preset (γ, β) | test MRR |
+|---|---:|
+| (0, 0) = cc | 21.29 |
+| (0, 0.3) | 22.61 |
+| (0.2, 0.3) | 22.52 |
+| (0.5, 0.3) | 22.18 |
+| (1, 0.3) | 21.77 |
+| (1, 0.5) | 22.34 |
+| (2, 0.5) | 21.73 |
+| (5, 0.5) = MAG's best | 20.93 |
+
+- **On Prime, an untuned preset is as good as tuning on 500 labels.** Both (0, 0.3) and (0.2, 0.3) are already at 22.5–22.6. Tuning on 5–20 labels gives 22.0–22.2 on average, and 8–14% of draws end below cc. The surface is flat: the whole grid spans about 1.8 MRR. A few labels are mostly noise here.
+- **The preset must not come from MAG.** MAG's best, (5, 0.5), falls below cc on Prime (20.93). Prime's best would cost MAG about 6 points, since MAG's γ curve rises steadily up to 5; see the val curves above.
+- **What this means for `gleaph search tune`:** with fewer than about 100–200 labelled queries, it should keep a conservative default unless the gain on the labels is clear, for example a bootstrap interval above zero. The adjacency bonus β about 0.3–0.5 is safe on both graphs. γ is the graph-dependent part.
+- **MAG's curve is not measured yet.** It is the graph where γ matters, and measuring it needs a GPU run. This run fixes only the Prime side.

@@ -376,6 +376,34 @@ def train_linear(data: list[tuple[np.ndarray, np.ndarray]], l2: float, epochs: i
     return w.detach().numpy()
 
 
+def tune_curve(scope: str, comp: dict, gold: dict, cc_test: list[float], best_g: float, best_b: float,
+               draws: int, sizes: tuple[int, ...] = (5, 10, 20, 50, 100, 200, 500)) -> list[str]:
+    """How many labelled queries tuning gamma and beta needs: draw n val queries at random, pick
+    the grid point with the best MRR on them (ties go to the smaller gamma, then beta), and score
+    that choice on test. Also scores a few untuned presets."""
+    grid = [(g, b) for g in GAMMAS for b in BETAS]
+    val = np.array([[metrics(mixed(c, g, b), gd)["mrr"] for c, gd in zip(comp["val"], gold["val"])] for g, b in grid])
+    test = np.array([np.mean([metrics(mixed(c, g, b), gd)["mrr"] for c, gd in zip(comp["test"], gold["test"])]) for g, b in grid])
+    cc = float(np.mean(cc_test))
+    best = test[grid.index((best_g, best_b))]
+    out = [f"{scope}: tuning gamma/beta from n labelled val queries ({draws} draws), test MRR; cc {100 * cc:.2f}, "
+           f"tuned on all {val.shape[1]} val {100 * best:.2f}, best on test {100 * test.max():.2f}",
+           "", "| labelled queries | mean | p10 | p90 | draws below cc | most picked (gamma, beta) |", "|---:|---:|---:|---:|---:|---|"]
+    rng = np.random.default_rng(7)
+    for n in sizes:
+        if n > val.shape[1]:
+            continue
+        picks = [int(np.argmax(val[:, rng.choice(val.shape[1], n, replace=False)].mean(axis=1))) for _ in range(draws)]
+        got = test[picks]
+        common = max(set(picks), key=picks.count)
+        out.append(f"| {n} | {100 * got.mean():.2f} | {100 * np.percentile(got, 10):.2f} | {100 * np.percentile(got, 90):.2f} | "
+                   f"{100 * np.mean(got < cc):.0f}% | {grid[common]} ({100 * picks.count(common) / draws:.0f}%) |")
+    out += ["", "| preset (gamma, beta) | test MRR |", "|---|---:|"]
+    for g, b in ((0.0, 0.0), (0.0, 0.3), (0.2, 0.3), (0.5, 0.3), (1.0, 0.3), (1.0, 0.5), (2.0, 0.5), (5.0, 0.5)):
+        out.append(f"| ({g}, {b}) | {100 * test[grid.index((g, b))]:.2f} |")
+    return out
+
+
 def partial_report(args: argparse.Namespace, firsts: dict, comp_all: dict, gold: dict) -> None:
     """Untrained results as soon as val, test and human are done, so a run cut short by a time
     limit still leaves them: cc, cc+ppr and the fixed formula with gamma/beta picked on val."""
@@ -428,6 +456,8 @@ def main() -> None:
     parser.add_argument("--local-iters", type=int, default=5)
     parser.add_argument("--query-batch", type=int, default=256, help="queries per PPR batch (memory: nodes x batch floats)")
     parser.add_argument("--linear", action="store_true")
+    parser.add_argument("--tune-curve", action="store_true", help="report how many labelled queries tuning gamma/beta needs")
+    parser.add_argument("--tune-draws", type=int, default=300)
     parser.add_argument("--subsets", nargs="+", default=["text+graph+type", "text+graph", "text+type", "text+generic"])
     parser.add_argument("--save-generic", type=Path, help="write the text+generic weights here (with --linear)")
     parser.add_argument("--apply-generic", type=Path, nargs="*", default=[], help="also score with text+generic weights from these files")
@@ -489,6 +519,7 @@ def main() -> None:
         results[name] = {s: mean_metrics([metrics(f[name], g) for f, g in zip(firsts[s], gold[s])]) for s in ("val", "test", "human")}
     deltas: dict[tuple[str, str], tuple[float, float, float]] = {}
     val_mrr_all: dict[str, dict[float, float]] = {}
+    tune_lines: list[str] = []
     for scope in args.ppr_scope:
         comp, feats = comp_all[scope], feats_all[scope]
         val_mrr_all[scope] = val_mrr = {g: mean_metrics([metrics(mixed(c, g), gd) for c, gd in zip(comp["val"], gold["val"])])["mrr"]
@@ -506,6 +537,8 @@ def main() -> None:
         results[fixed_key] = {s: mean_metrics([metrics(mixed(c, gamma2, beta), g) for c, g in zip(comp[s], gold[s])])
                               for s in ("val", "test", "human")}
         cc_per = {s: [metrics(f["cc"], g)["mrr"] for f, g in zip(firsts[s], gold[s])] for s in ("test", "human")}
+        if args.tune_curve:
+            tune_lines.extend(tune_curve(scope, comp, gold, cc_per["test"], gamma2, beta, args.tune_draws))
         for s in ("test", "human"):
             deltas[(f"{scope}: cc+ppr (gamma {gamma})", s)] = bootstrap([metrics(mixed(c, gamma), g)["mrr"] for c, g in zip(comp[s], gold[s])], cc_per[s])
             deltas[(fixed_key, s)] = bootstrap([metrics(mixed(c, gamma2, beta), g)["mrr"] for c, g in zip(comp[s], gold[s])], cc_per[s])
@@ -579,6 +612,8 @@ def main() -> None:
         print(f"\n{scope} ({what}) per query: nodes median {np.median(st[:, 0]):.0f}, p90 {np.percentile(st[:, 0], 90):.0f}, "
               f"max {st[:, 0].max():.0f}; edge entries median {np.median(st[:, 1]):.0f}, p90 {np.percentile(st[:, 1], 90):.0f}, "
               f"max {st[:, 1].max():.0f}; whole graph {ix.n} nodes, {int(ix.adj.data.sum())} edge entries with multiplicity")
+    if tune_lines:
+        print("\n" + "\n".join(tune_lines))
     if deltas:
         print("\nMRR vs cc, paired bootstrap (mean diff [95% CI]):\n")
         for (key, s), (d, lo, hi) in deltas.items():
