@@ -2,8 +2,13 @@
 //!
 //! ```text
 //! cargo run --release -p glev-infer --example export_embedding_pack -- \
-//!     MODEL_DIR OUT.pack [--table int8|int4|f32] [--layers int8|f32]
+//!     MODEL_DIR OUT.pack [--table int8|int4|f32] [--layers int8|f32] [--late DIR]
 //! ```
+//!
+//! `--late DIR` adds the late-interaction head and codebook for `RERANK` (`glev_infer::late`):
+//! `DIR/quant.json` (`dims`, `centroids`, `bits`, `cap`, `hidden`, `cutoffs`, `weights`),
+//! `DIR/head.f32` (`hidden x dims`) and `DIR/centroids.f32` (`centroids x dims`), raw
+//! little-endian `f32`, as `experiments/decision_rag/late-v1/` holds them.
 //!
 //! `MODEL_DIR` holds `config.json` and `model.safetensors` (BF16, F16 or F32; tensor names with or
 //! without the `model.` prefix). Only the encoder is exported: token table, embedding norm, the
@@ -230,16 +235,18 @@ fn config_from_hf(hf: &Value) -> Result<Value, String> {
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
-    let usage = "usage: export_embedding_pack MODEL_DIR OUT.pack [--table int8|int4|f32] [--layers int8|f32]";
+    let usage = "usage: export_embedding_pack MODEL_DIR OUT.pack [--table int8|int4|f32] [--layers int8|f32] [--late DIR]";
     let model_dir = PathBuf::from(args.next().ok_or(usage)?);
     let out = PathBuf::from(args.next().ok_or(usage)?);
     let mut table_precision = Precision::Int8;
     let mut layer_precision = Precision::Int8;
+    let mut late_dir: Option<PathBuf> = None;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or(usage)?;
         match flag.as_str() {
             "--table" => table_precision = parse_precision(&value)?,
             "--layers" => layer_precision = parse_precision(&value)?,
+            "--late" => late_dir = Some(PathBuf::from(value)),
             _ => return Err(usage.into()),
         }
     }
@@ -250,7 +257,7 @@ fn run() -> Result<(), String> {
         &std::fs::read(model_dir.join("config.json")).map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;
-    let config = config_from_hf(&hf)?;
+    let mut config = config_from_hf(&hf)?;
     let mut tensors = read_safetensors(&model_dir.join("model.safetensors"))?;
     let mut packed = Vec::new();
     let take = |tensors: &mut Tensors, name: &str| {
@@ -285,6 +292,9 @@ fn run() -> Result<(), String> {
                 quantized(layer_precision, shape, &values)?,
             ));
         }
+    }
+    if let Some(dir) = &late_dir {
+        add_late(dir, &mut config, &mut packed)?;
     }
     let leftover: Vec<&String> = tensors.keys().collect();
     if !leftover.is_empty() {
@@ -329,6 +339,81 @@ fn run() -> Result<(), String> {
         out.display(),
         manifest_path.display()
     );
+    Ok(())
+}
+
+fn read_f32(path: &Path, len: usize) -> Result<Vec<f32>, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if bytes.len() != len * 4 {
+        return Err(format!("{}: expected {len} f32 values", path.display()));
+    }
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect())
+}
+
+/// Adds the late-interaction tensors and the config's `late_interaction` entry.
+fn add_late(
+    dir: &Path,
+    config: &mut Value,
+    packed: &mut Vec<(String, Tensor)>,
+) -> Result<(), String> {
+    let quant: Value = serde_json::from_slice(
+        &std::fs::read(dir.join("quant.json")).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let get = |key: &str| {
+        quant[key]
+            .as_u64()
+            .map(|v| v as usize)
+            .ok_or(format!("quant.json: no {key}"))
+    };
+    let (dims, centroids, hidden) = (get("dims")?, get("centroids")?, get("hidden")?);
+    if config["hidden"].as_u64() != Some(hidden as u64) {
+        return Err("quant.json: hidden does not match the model".into());
+    }
+    let floats = |key: &str| -> Result<Vec<f32>, String> {
+        quant[key]
+            .as_array()
+            .ok_or(format!("quant.json: no {key}"))?
+            .iter()
+            .map(|v| {
+                v.as_f64()
+                    .map(|x| x as f32)
+                    .ok_or(format!("quant.json: {key}"))
+            })
+            .collect()
+    };
+    let (cutoffs, weights) = (floats("cutoffs")?, floats("weights")?);
+    packed.push((
+        "late.head".into(),
+        f32_tensor(
+            vec![hidden, dims],
+            &read_f32(&dir.join("head.f32"), hidden * dims)?,
+        ),
+    ));
+    packed.push((
+        "late.centroids".into(),
+        f32_tensor(
+            vec![centroids, dims],
+            &read_f32(&dir.join("centroids.f32"), centroids * dims)?,
+        ),
+    ));
+    packed.push((
+        "late.cutoffs".into(),
+        f32_tensor(vec![cutoffs.len()], &cutoffs),
+    ));
+    packed.push((
+        "late.weights".into(),
+        f32_tensor(vec![weights.len()], &weights),
+    ));
+    config["late_interaction"] = json!({
+        "dims": dims,
+        "centroids": centroids,
+        "bits": get("bits")?,
+        "cap": get("cap")?,
+    });
     Ok(())
 }
 
