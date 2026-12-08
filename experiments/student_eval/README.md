@@ -140,3 +140,27 @@ weights near zero. At the same in-scope cost it is no better than moving the non
 (In-scope abstention includes the per-graph threshold, which is most of the 5.5%.) Every signal
 comes from bag-of-words models, so they share one trade-off curve; a better curve needs a new
 signal that reads word order (a contextual encoder), not another combination of these.
+
+## A contextual encoder for out-of-scope (bekko, 2026-12-08, not shipped)
+
+`bekko_oos.py` embeds every question and card text with bekko-embedding-v1-a8m (the INT8 pack
+Gleaph runs in-canister, `glev-infer` `embed_texts`) and trains the same kind of logistic head on
+the same rows as `abstain_head.py`, with the regularization and threshold chosen on dev under
+the production route's in-scope abstention:
+
+| features | in-scope abstained, dev / test | probe_dev | probe2_dev | probe_test | probe2_test |
+| --- | --: | --: | --: | --: | --: |
+| v6 | 5.5 / 5.6 | 83.3 | 61.2 | 88.1 | 66.7 |
+| v6, none margin −0.03 (for reference) | 7.9 / 7.6 | – | 73.8 | 94.0 | 81.2 |
+| bekko vector (384) + card / none cosines | 5.5 / 7.3 | 89.3 | 60.4 | 85.7 | 59.6 |
+| bekko vector + cosines + route signals | 5.5 / 6.9 | 95.2 | 69.6 | 89.3 | 77.9 |
+| bekko cosines + route signals | 5.5 / 7.5 | 89.3 | 71.2 | 90.5 | 82.1 |
+
+Embedding 13,180 texts takes 17 s on four cores. The contextual signals land on the same trade-off
+curve as moving the static none card's margin (compare in-scope test abstention with
+probe2_test): what the test domains lose in in-scope coverage buys the same out-of-scope
+abstention whichever signal is used. The 384-d vector alone is worse (the strongest
+regularization wins, so it mostly learns the five training domains). With training data drawn
+only from the five training catalogs, the encoder is not the limit; out-of-scope detection on
+unseen catalogs is a choice of operating point (the none card's margin) rather than a model to
+add.
