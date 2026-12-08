@@ -140,6 +140,21 @@ EN_V2["access"] = (
     "Show {topic} {items} readable by {team}.",
     "{team} wants {items} covering {topic} that its members can read.",
 )
+# Style v3 (`--style v3`): v2 without the three v1 templates the audit found ambiguous, which v2
+# had kept. In the 27B teacher's labels of the v1 corpus, 81 of its 88 disagreements with the
+# expected operation came from them: "{team} wants {items} covering {topic}." names no access
+# (55 rows read as plain search), "{topic}を{team}が読めるか" asks a yes/no question about a topic
+# (read as search), and "What {items} are close to {item}?" reads as graph proximity where the
+# catalog has a pathway relationship (genes: read as reach). v2's templates that state the cue
+# (read access, similarity) stay.
+AMBIGUOUS_V1 = {
+    "{team} wants {items} covering {topic}.",
+    "{topic}を{team}が読めるか",
+    "What {items} are close to {item}?",
+}
+JA_V3 = {kind: tuple(t for t in texts if t not in AMBIGUOUS_V1) for kind, texts in JA_V2.items()}
+EN_V3 = {kind: tuple(t for t in texts if t not in AMBIGUOUS_V1) for kind, texts in EN_V2.items()}
+STYLES = {"v2": (EN_V2, JA_V2), "v3": (EN_V3, JA_V3)}
 OOS_JA = ("東京の明日の天気は？", "おすすめのレシピを教えて。", "サッカーの試合結果は？")
 OOS_EN = ("What is the weather tomorrow?", "Tell me a joke.", "Who won the match?")
 OP_ORDER = (
@@ -174,7 +189,8 @@ def _question(domain, kind: str, index: int, rng: random.Random, style: str = "v
     if style == "v1":
         pattern = (JA if index % 2 else EN)[kind][index % 4]
         return pattern.format(**formatter), slots
-    templates = (JA_V2 if index % 2 else EN_V2)[kind]
+    english, japanese = STYLES[style]
+    templates = (japanese if index % 2 else english)[kind]
     if index % 2:
         formatter["items"] = JA_NOUNS.get(domain.item_plural, domain.item_plural)
         formatter["connectors"] = JA_NOUNS.get(domain.connector_plural, domain.connector_plural)
@@ -222,8 +238,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--per-kind", type=int, default=4)
     parser.add_argument("--out", type=Path, default=Path(__file__).parent / "data/real_style_train.jsonl")
-    parser.add_argument("--style", choices=("v1", "v2"), default="v1",
-                        help="v1 reproduces data/real_style_train.jsonl; v2 is the audited template set")
+    parser.add_argument("--style", choices=("v1", "v2", "v3"), default="v1",
+                        help="v1 reproduces data/real_style_train.jsonl; v2 adds explicit-cue "
+                             "templates; v3 is v2 without the ambiguous v1 templates")
     args = parser.parse_args()
     rows = generate(args.seed, args.per_kind, args.style)
     args.out.parent.mkdir(parents=True, exist_ok=True)

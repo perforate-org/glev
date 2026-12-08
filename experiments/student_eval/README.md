@@ -63,3 +63,49 @@ Pooled test, threshold tuned on pooled dev:
 
 Not run: generating new questions with the teacher (Clef is a decision model: it scores options,
 it does not write text) and a cascade to the 27B model (it does not fit the canister).
+
+## Removing the ambiguous templates (`--paraphrase-style v3`, 2026-12-08)
+
+`--style v2` added explicit-cue templates but kept the three v1 templates the 27B teacher read
+differently. In its labels of the v1 corpus (2,803 rows), 81 of the 88 disagreements with the
+expected operation came from them: "{team} wants {items} covering {topic}." (55 rows, read as
+plain search), "{topic}を{team}が読めるか" (a yes/no question about a topic, read as search) and
+"What {items} are close to {item}?" (read as pathway reach for genes). `--style v3` is v2 without
+those three. The others were "{item}っぽい{items}" with English nouns (v2 already uses Japanese
+nouns), five hand-written movie rows and two single rows.
+
+`build_corpus.py --style-templates` also adds the training (even) parity of
+`style_templates.json` and `path_reach_templates.json` to the corpus, as the embedding table is
+trained on them (`experiments/static_embed/templates.py` fills both). `glev-eval
+hybrid-full:<student.bin>` scores the production route (v6: embedding, none card, the frozen
+router's confidence) with another student. The recipe reproduces the shipped student and table
+bit for bit from `--paraphrase-style v1`.
+
+Top-1, mean of seeds 7, 11 and 13 (the table's seed is 7 unless noted):
+
+| setting | pooled/dev | blind/dev | knowledge/dev | pooled/test |
+| --- | --: | --: | --: | --: |
+| student alone (`hybrid:`), v1 corpus | 82.7 | 79.7 | 75.4 | 93.4 |
+| student alone, v3 corpus | 85.8 | 84.2 | 68.1 | 92.7 |
+| production route, shipped student and table (seed 7 only) | 94.5 | 94.2 | 82.6 | 97.8 |
+| production route, v3 student | 94.7 | 94.5 | 82.6 | 97.6 |
+| production route, v3 student + style templates | 95.1 | 95.1 | 84.1 | 97.6 |
+| production route, shipped student, table seeds 7/11/13 (v1 corpus) | 94.8 | 94.5 | 84.1 | 97.8 |
+| production route, shipped student, table seeds 7/11/13 on the v3 corpus | 95.9 | 95.7 | 85.5 | 98.0 |
+
+- The fix helps the student on its own (+3 pooled/dev, +4.5 blind/dev), but in the production
+  route the embedding (`w = 12`) decides almost every row the student got wrong, and the gain
+  disappears. A v3 student adds nothing on top of the shipped table.
+- Retraining the table on the v3 corpus is the best setting: against the v1 table over the same
+  three seeds (`compare.py`), pooled dev top-1 +1.0 (95% CI +0.3 to +1.8, McNemar p = 0.18),
+  pooled test +0.2 (−0.0 to +0.4, p = 0.13). It also changes the none card: probe_dev
+  abstention 84.1 → 78.2 (seed values 83.3 / 81.0 / 88.1 vs 75.0 / 83.3 / 76.2, 84 rows),
+  probe_test 88.5 → 89.3.
+- Adding the style templates to the student's corpus helps dev a little and costs test slices
+  (gate/real_test 97.2 → 91.7 on two of three seeds, knowledge/test −5 to −14).
+- The student does not affect abstention: the confidence is the frozen router's and the none
+  card is the table's, so retraining the student cannot reach cue-free out-of-scope questions.
+
+Not shipped: the gains are within seed noise on the test splits and the v3 table loses
+probe_dev abstention. The shipped student and table stay; v3 is the corpus to build from when
+either is retrained for another reason.

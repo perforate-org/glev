@@ -75,7 +75,12 @@ pub const NONE_CARD_MARGIN: f64 = 0.1;
 /// confidence, and abstention when the question is nearer the "none of these" card than every
 /// operation card by more than [`NONE_CARD_MARGIN`].
 pub fn frozen_hybrid() -> Result<Hybrid<'static>, HybridError> {
-    let student = frozen_student().map_err(HybridError::Student)?;
+    frozen_hybrid_with(frozen_student().map_err(HybridError::Student)?)
+}
+
+/// The production route of [`frozen_hybrid`] with another student in place of the shipped one
+/// (to score a retrained student the way it would ship).
+pub fn frozen_hybrid_with(student: &Student) -> Result<Hybrid<'_>, HybridError> {
     let router = glev_general_router::frozen_router().map_err(HybridError::Router)?;
     let embedding = glev_embed::frozen_embedding().map_err(HybridError::Embedding)?;
     Ok(Hybrid::with_embedding(student, router, embedding).with_none_card(NONE_CARD_MARGIN))
