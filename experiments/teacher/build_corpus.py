@@ -4,7 +4,11 @@ dev/test/wild questions.
 Sources (all synthetic or hand-written, no user data):
 - `generate.py` for several seeds, rows with `split == "train"` only;
 - `paraphrase_train.py` for the same seeds (training domains only by construction);
-- `data/real_movie_train.jsonl`.
+- `data/real_movie_train.jsonl`;
+- with `--style-templates`, the training (even-numbered) templates of
+  `experiments/static_embed/style_templates.json` and `path_reach_templates.json`, filled
+  `--fills` times over the training domains, as the embedding table is trained on them
+  (`experiments/static_embed/templates.py`).
 
 Rows are deduplicated by (question, context), and any question that the fixture uses outside its
 `train` split, or that the blind suite (`crates/glev-eval/suites/blind-v1.jsonl`) uses, is
@@ -26,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ROUTING = ROOT / "experiments" / "general_routing"
+STATIC_EMBED = ROOT / "experiments" / "static_embed"
 FIXTURE = ROOT / "crates" / "glev-general-router" / "tests" / "fixtures" / "cases.jsonl"
 BLIND = ROOT / "crates" / "glev-eval" / "suites" / "blind-v1.jsonl"
 
@@ -43,7 +48,11 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, nargs="+", default=[7, 11, 13, 17, 19, 23])
     parser.add_argument("--per-op", type=int, default=32)
     parser.add_argument("--per-kind", type=int, default=16)
-    parser.add_argument("--paraphrase-style", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--paraphrase-style", choices=("v1", "v2", "v3"), default="v1")
+    parser.add_argument("--style-templates", action="store_true",
+                        help="add the LLM-written style and path/reach training templates")
+    parser.add_argument("--fills", type=int, default=3, help="fillings per style template")
+    parser.add_argument("--fill-seed", type=int, default=7)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -58,6 +67,13 @@ def main() -> None:
                                          "--style", args.paraphrase_style, "--out", str(paraphrased)])
             rows += [dict(row, source="paraphrase") for row in read_jsonl(paraphrased)]
     rows += [dict(row, source="real_movie") for row in read_jsonl(ROUTING / "data" / "real_movie_train.jsonl")]
+    if args.style_templates:
+        sys.path.insert(0, str(STATIC_EMBED))
+        from templates import fill_path_reach, fill_templates
+
+        rows += [dict(row, source="style") for row in fill_templates(0, args.fills, args.fill_seed)]
+        rows += [dict(row, source="path_reach")
+                 for row in fill_path_reach(0, args.fills, args.fill_seed)]
 
     held_out = {row["question"] for row in read_jsonl(FIXTURE) if row.get("split") != "train"}
     held_out |= {row["question"] for row in read_jsonl(BLIND)}
