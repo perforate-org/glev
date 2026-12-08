@@ -1,0 +1,2646 @@
+{
+ "en": [
+  {
+   "oos": "how many {category} {items} came out between {year_from} and {year_to}?",
+   "twin": "{category} {items} that came out between {year_from} and {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "add a new {category} {singular} from {year_from} to the catalog",
+   "twin": "show me {category} {items} from {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "which year between {year_from} and {year_to} had the most {category} {items}?",
+   "twin": "list {category} {items} between {year_from} and {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "average rating of {category} {items} from {year_from} to {year_to}",
+   "twin": "{category} {items} from {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "remind me when new {category} {items} get added",
+   "twin": "new-ish {category} {items} from {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "change the category of {item} to {category}",
+   "twin": "{category} {items} from {year_from} through {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "export all {category} {items} from {year_from} to {year_to} as a spreadsheet",
+   "twin": "all {category} {items} from {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "sort the {category} {items} from {year_from} to {year_to} by price, cheapest first",
+   "twin": "the {category} {items} from {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "why were there so few {category} {items} between {year_from} and {year_to}?",
+   "twin": "were there any {category} {items} between {year_from} and {year_to}?",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "delete the {category} {items} older than {year_from}",
+   "twin": "{category} {items} between {year_from} and {year_to} pls",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "summarize what {item} is about",
+   "twin": "find {items} whose description mentions {item}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "translate the description of {item} into Spanish",
+   "twin": "search descriptions for {topic}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "fix the typo in the description of {item}",
+   "twin": "{items} with {topic} in the description",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "what's the most popular {singular} about {topic} right now?",
+   "twin": "any {items} about {topic}?",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "write me a review of {item}",
+   "twin": "{items} whose text talks about {item}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "is {item} worth it?",
+   "twin": "search for {item}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "how many {items} mention {topic}",
+   "twin": "{items} that mention {topic}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "notify me whenever a new {singular} about {topic} shows up",
+   "twin": "show me {items} about {topic}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "where can i buy {item}",
+   "twin": "look up {item}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "rewrite the description of {item} so it sounds catchier",
+   "twin": "find {items} whose description says something about {topic}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "why is {item} similar to {item2}?",
+   "twin": "{items} similar to {item}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "how similar are {item} and {item2}, like as a percentage",
+   "twin": "{items} similar to {item2}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "rate {item} out of 10 for me",
+   "twin": "{items} like {item}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "save {item} to my favorites",
+   "twin": "more {items} like {item}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "which do you like better, {item} or {item2}?",
+   "twin": "anything like {item}?",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "hide {items} similar to {item} from my feed",
+   "twin": "show {items} similar to {item}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "what did people who liked {item} think of it",
+   "twin": "if i liked {item} what else would i like",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "tell me what makes {item} unique compared to everything else",
+   "twin": "what's closest to {item}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "share {item} with my friend",
+   "twin": "{items} with the same vibe as {item}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "what's the least similar {singular} to {item}?",
+   "twin": "what's the most similar {singular} to {item}?",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "how many {connectors} do {item} and {item2} have in common",
+   "twin": "which {connectors} do {item} and {item2} have in common",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "which {connectors} are in {item} but not in {item2}",
+   "twin": "{connectors} in both {item} and {item2}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "link {item} and {item2} together",
+   "twin": "what {connectors} link {item} and {item2}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "who's the most famous of the {connectors} behind {item} and {item2}",
+   "twin": "{connectors} behind both {item} and {item2}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "send a message to the {connectors} of {item}",
+   "twin": "{connectors} connected to both {item} and {item2}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "merge {item} and {item2} into one entry",
+   "twin": "what {connectors} do {item} and {item2} share",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "is {item} better than {item2}?",
+   "twin": "any {connectors} shared by {item} and {item2}?",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "remove the {connectors} from {item2} that also show up in {item}",
+   "twin": "{connectors} that show up in {item} and also in {item2}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "contact info for the {connectors} on {item} and {item2}",
+   "twin": "the {connectors} on both {item} and {item2}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "rank the {connectors} shared by {item} and {item2} by how important they are",
+   "twin": "the {connectors} shared by {item} and {item2}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "how many {items} does {item} reach through {edge} in total",
+   "twin": "follow {edge} from {item} for {hops} hops",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "shortest path from {item} to {item2} via {edge}",
+   "twin": "everything within {hops} {edge} hops of {item}",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "add an {edge} link from {item} to {item2}",
+   "twin": "{edge} links from {item}, {hops} steps out",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "draw me a picture of the {edge} network around {item}",
+   "twin": "the {edge} network around {item}, {hops} hops",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "which {singular} has the most {edge} links overall",
+   "twin": "{items} reachable from {item} via {edge} in {hops} hops",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "explain why {item} has an {edge} link to {item2}",
+   "twin": "what {item} links to by {edge}, {hops} hops out",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "delete the {edge} links from {item}",
+   "twin": "show the {edge} links from {item} up to {hops} hops",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "what's the average number of {edge} links per {singular}",
+   "twin": "{edge} links from {item} up to {hops} hops",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "alert me when something new gets an {edge} link to {item}",
+   "twin": "what's {edge}-linked from {item} within {hops} hops",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "who's the most influential {singular} in the {edge} chain starting at {item}",
+   "twin": "the {edge} chain starting at {item}, {hops} hops deep",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "give {team} access to {items} about {topic}",
+   "twin": "{items} about {topic} that {team} can read",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "who on {team} last opened {item}",
+   "twin": "what can someone on {team} read about {topic}",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "why can't {team} see {item}?",
+   "twin": "can {team} see anything on {topic}?",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "revoke {team}'s access to {topic} {items}",
+   "twin": "{topic} {items} {team} has access to",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "add me to {team}",
+   "twin": "{items} on {topic} that someone on {team} can open",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "how many people are on {team}",
+   "twin": "stuff about {topic} people on {team} can read",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "list everyone on {team}",
+   "twin": "list everything on {topic} readable by {team}",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "request access to {topic} {items} for {team}",
+   "twin": "which {topic} {items} can {team} already access",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "which team has the most access to {topic} {items}?",
+   "twin": "{topic} {items} that {team} can access",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "make {item} private so {team} can't read it",
+   "twin": "{items} on {topic} {team} is allowed to read",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "Delete all {items} in the {category} category dated between {year_from} and {year_to}.",
+   "twin": "List all {items} in the {category} category dated between {year_from} and {year_to}.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "How many {items} in {category} were recorded between {year_from} and {year_to}? I only need the total count for the quarterly report.",
+   "twin": "Which {items} in {category} were recorded between {year_from} and {year_to}? I need the records for the quarterly report.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Reassign every {category} {singular} from {year_from} to {year_to} to a different category in the records.",
+   "twin": "Retrieve the records of every {category} {singular} from {year_from} to {year_to}.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Plot the yearly distribution of {category} {items} from {year_from} to {year_to} as a bar chart.",
+   "twin": "Show the {category} {items} from {year_from} to {year_to}, year by year.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Export the {category} {items} from {year_from} to {year_to} to a CSV file and email it to our records office.",
+   "twin": "Pull up the {category} {items} from {year_from} to {year_to} for our records office.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Compute the average publication year of the {category} {items} between {year_from} and {year_to}.",
+   "twin": "List the {category} {items} published between {year_from} and {year_to}.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Correct the year on the {category} {items} entered between {year_from} and {year_to}; several were recorded incorrectly.",
+   "twin": "Show me the {category} {items} entered between {year_from} and {year_to}; I want to review whether they were recorded correctly.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Which of the {category} {items} from {year_from} to {year_to} will be most relevant next year? Please give a forecast.",
+   "twin": "Which {category} {items} are dated from {year_from} to {year_to}?",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Set up a weekly alert whenever a new {category} {singular} dated {year_from} to {year_to} is added to the catalog.",
+   "twin": "Find each {category} {singular} in the catalog dated {year_from} to {year_to}.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Archive the {category} {items} from {year_from} through {year_to} so they no longer appear in search results.",
+   "twin": "Display the {category} {items} from {year_from} through {year_to} as they currently appear in the catalog.",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "Rewrite the description of {item} so that it mentions {topic}.",
+   "twin": "Search the descriptions of {items} for mentions of {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Summarize the full text of every {singular} that discusses {topic} into a single paragraph.",
+   "twin": "Find every {singular} whose full text discusses {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Translate the description of each {singular} about {topic} into German.",
+   "twin": "Locate each {singular} with a description about {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Add the phrase {topic} as a keyword to the record of {item}.",
+   "twin": "Run a text search for the phrase {topic} across the {items} records.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Proofread the text of {item} on {topic} and list any spelling errors.",
+   "twin": "Check which {items} have text on {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "How often has the phrase {topic} been searched by our analysts this month?",
+   "twin": "Search the {items} for the phrase {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Write a new description for a {singular} on {topic} that we can add to the catalog.",
+   "twin": "Find a {singular} in the catalog whose description covers {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Rank all {items} mentioning {topic} by the sentiment of their text, most negative first.",
+   "twin": "Retrieve all {items} whose text mentions {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Search the web for recent news on {topic} and compare it with our {items}.",
+   "twin": "Search our {items} for text on {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Flag every {singular} whose description mentions {topic} for legal review.",
+   "twin": "Identify every {singular} whose description mentions {topic}.",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "Explain in detail why {item2} is considered similar to {item}.",
+   "twin": "Which {items} are considered similar to {item}?",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Merge {item} and its near-duplicate records into a single entry.",
+   "twin": "Find the near-duplicate records of {item}.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Give me a similarity score between {item} and {item2} as a percentage.",
+   "twin": "Give me the {items} that are most similar to {item}.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Recommend which {singular} similar to {item} our department should purchase next.",
+   "twin": "List each {singular} similar to {item} for our department.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Generate a new {singular} in the style of {item}.",
+   "twin": "Find a {singular} in the style of {item}.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Group the whole catalog of {items} into thematic clusters and tell me which cluster {item} falls into.",
+   "twin": "Find the {items} in the catalog that fall thematically closest to {item}.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Which {singular} similar to {item} has the highest user rating?",
+   "twin": "Which {items} are most similar to {item}?",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Compare the methodology of {item} with that of similar {items} and write a short critique.",
+   "twin": "Retrieve {items} with a methodology similar to that of {item}.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Notify me whenever a {singular} similar to {item} is added to the database.",
+   "twin": "Show me any {singular} in the database similar to {item}.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Remove from the catalog every {singular} that is too similar to {item}.",
+   "twin": "Identify in the catalog every {singular} that is semantically similar to {item}.",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "Create a link between {item} and {item2} in the graph.",
+   "twin": "Which {connectors} link {item} and {item2} in the graph?",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Remove the {connectors} shared by {item} and {item2} from the records.",
+   "twin": "Look up the {connectors} shared by {item} and {item2} in the records.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Send a message to the {connectors} associated with both {item} and {item2}.",
+   "twin": "Identify the {connectors} associated with both {item} and {item2}.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Find the contact details and current employer of the {connectors} common to {item} and {item2}.",
+   "twin": "Find the {connectors} common to {item} and {item2}.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Explain why {item} and {item2} have no {connectors} in common.",
+   "twin": "Check whether {item} and {item2} have any {connectors} in common.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Update the records of {item} and {item2} so that they share the same {connectors}.",
+   "twin": "Read the records of {item} and {item2} to find the {connectors} they share.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Which {connectors} are linked to {item} but not to {item2}?",
+   "twin": "Which {connectors} are linked to both {item} and {item2}?",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Draw a diagram of the {connectors} connecting {item} and {item2} for my presentation.",
+   "twin": "List the {connectors} connecting {item} and {item2} for my presentation.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Propose {connectors} who could plausibly become connected to both {item} and {item2} in future.",
+   "twin": "Show the {connectors} currently connected to both {item} and {item2}.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Assess whether the {connectors} shared by {item} and {item2} pose a conflict of interest.",
+   "twin": "Retrieve the {connectors} shared by {item} and {item2}.",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "Add a {edge} relationship from {item} to {item2}.",
+   "twin": "Follow the {edge} relationship from {item} for {hops} hops.",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Remove every {edge} link within {hops} hops of {item}.",
+   "twin": "Show every {singular} linked by {edge} within {hops} hops of {item}.",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "What is the shortest {edge} path between {item} and {item2}?",
+   "twin": "What can be reached via {edge} from {item} within {hops} steps?",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "How many {edge} relationships exist in the entire catalog?",
+   "twin": "Which {items} in the catalog does {item} reach through {edge} relationships in {hops} hops?",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Reverse the direction of the {edge} relationships starting from {item}.",
+   "twin": "Trace the {edge} relationships starting from {item} up to {hops} hops.",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Which {singular} has the most incoming {edge} relationships in the database?",
+   "twin": "Which {items} in the database are reachable from {item} via {edge} in {hops} hops?",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Estimate the influence of {item} on the {items} it reaches through {edge}, as a single score.",
+   "twin": "List the {items} that {item} reaches through {edge} within {hops} hops.",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Validate the {edge} records originating from {item} against the source documents.",
+   "twin": "Retrieve the {edge} records originating from {item}, up to {hops} hops.",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Predict which new {edge} links will form from {item} over the next year.",
+   "twin": "Show which {edge} links extend from {item} over the next {hops} hops.",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Rebuild the {edge} chain from {item} after last week's data migration.",
+   "twin": "Walk the {edge} chain from {item} for {hops} hops so I can check last week's data migration.",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "Grant the {team} team read access to the {items} on {topic}.",
+   "twin": "Which {items} on {topic} can the {team} team read?",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Revoke the {team} team's access to records about {topic}.",
+   "twin": "Search the records about {topic} that the {team} team has access to.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Who approved the {team} team's access to {items} about {topic}?",
+   "twin": "Find the {items} about {topic} that the {team} team is approved to access.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "List all members of the {team} team.",
+   "twin": "List the {items} on {topic} readable by a member of the {team} team.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Why can't a member of the {team} team open the {items} about {topic}?",
+   "twin": "Which {items} about {topic} can a member of the {team} team open?",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Change the classification of the {topic} {items} so the {team} team can no longer read them.",
+   "twin": "Find the {topic} {items} that the {team} team can currently read.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Compare how many {topic} {items} the {team} team can read versus every other team.",
+   "twin": "Show the {topic} {items} the {team} team can read.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Request temporary access for me to the {items} on {topic} held by the {team} team.",
+   "twin": "Search the {items} on {topic} that someone on the {team} team can access.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Produce an audit log of which {team} team members read {items} on {topic} last month.",
+   "twin": "Produce a list of the {items} on {topic} that {team} team members may read.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "Notify the {team} team when new {items} on {topic} become readable to them.",
+   "twin": "Tell me which {items} on {topic} are readable to the {team} team.",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "delete {category} {items} from {year_from} to {year_to}",
+   "twin": "{category} {items} from {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "avg rating of {category} {items} {year_from}-{year_to}?",
+   "twin": "{category} {items} {year_from}-{year_to} pls",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "chart {category} {items} per year {year_from} to {year_to}",
+   "twin": "show {category} {items} year {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "change category of {items} {year_from}-{year_to} to {category}",
+   "twin": "{items} {year_from}-{year_to} in category {category}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "export {category} {items} {year_from}-{year_to} as csv file",
+   "twin": "show {category} {items} {year_from}-{year_to}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "predict how many {category} {items} come out after {year_to}",
+   "twin": "{category} {items} that came out {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "email me every new {category} {singular} after {year_to}",
+   "twin": "every {category} {singular} {year_from} to {year_to}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "why so few {category} {items} between {year_from} and {year_to}? explain",
+   "twin": "which {category} {items} between {year_from} and {year_to}?",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "add new {category} {singular} year {year_to} to catalog",
+   "twin": "{category} {singular} entries year {year_from} until {year_to} in catalog",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "best {category} {items} of {year_from}-{year_to}, rank top 10 by sales",
+   "twin": "all {category} {items} of {year_from}-{year_to}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "summarize all {items} about {topic} in one paragraph",
+   "twin": "all {items} about {topic}",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "fix typos in text of {items} mentioning {topic}",
+   "twin": "{items} text mentioning {topic}",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "write short description for {item}, about {topic}",
+   "twin": "{items} with description about {topic}",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{topic} claim in {items} text, true or fake? fact check",
+   "twin": "{topic} claim in {items} text, find",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "word cloud of {topic} in {items} descriptions",
+   "twin": "word {topic} in {items} descriptions",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "remove word {topic} from all {singular} descriptions",
+   "twin": "find word {topic} in {singular} descriptions",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "what internet says about {topic}, not catalog",
+   "twin": "what catalog says about {topic}, search {items}",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "sentiment of {items} talking about {topic}, positive or negative?",
+   "twin": "{items} talking about {topic}",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "make pdf of {items} on {topic}",
+   "twin": "get {items} on {topic}",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "which year {topic} first appear in {items} text, trend over time",
+   "twin": "where {topic} appear in {items} text",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "why is {item} similar to {item2}? explain difference",
+   "twin": "{items} similar to {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "similarity score {item} vs {item2}, number 0 to 1",
+   "twin": "{items} with high similarity to {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "write new {singular} like {item}",
+   "twin": "find {singular} like {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "cluster all {items} into groups, name each group",
+   "twin": "{items} semantically close to {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "is {item} plagiarism of {item2}? yes or no",
+   "twin": "{items} near duplicate of {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "which {singular} least like {item}, most different",
+   "twin": "which {singular} most like {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "recommend {items} like {item} I did not see yet, use my history",
+   "twin": "recommend {items} like {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "merge {item} with its similar duplicates",
+   "twin": "{item} similar duplicates?",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "rate {item} 1-5 stars compared to similar ones",
+   "twin": "similar ones to {item}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "price of {item} alternatives, cheaper ones",
+   "twin": "alternatives to {item}, similar ones",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "send message to {connectors} of both {item} and {item2}",
+   "twin": "{connectors} of both {item} and {item2}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "connect {item} and {item2}, add link",
+   "twin": "what connects {item} and {item2}, {connectors} in common",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{connectors} linked to {item} but NOT {item2}",
+   "twin": "{connectors} linked to {item} and {item2}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "remove shared {connectors} from {item} and {item2}",
+   "twin": "shared {connectors} of {item} and {item2}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "most important {connectors} between {item} and {item2}, rank by influence",
+   "twin": "{connectors} between {item} and {item2}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "draw network of {item} {item2} common {connectors}",
+   "twin": "list {item} {item2} common {connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "common {connectors} of {item} and {item2} have conflict of interest?",
+   "twin": "common {connectors} of {item} and {item2}?",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "overlap percent {connectors} {item} vs {item2}",
+   "twin": "overlap {connectors} {item} {item2}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "why {item} and {item2} share {connectors}, history pls",
+   "twin": "which {connectors} {item} and {item2} share pls",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "notify me when new {connectors} join both {item} and {item2}",
+   "twin": "{connectors} who are in both {item} and {item2}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "shortest {edge} path from {item} to {item2}",
+   "twin": "{edge} path from {item}, {hops} hops",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "add {edge} link from {item} to {item2}",
+   "twin": "{edge} links from {item}, {hops} steps",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "delete all {edge} from {item}",
+   "twin": "all {edge} from {item} up to {hops} hops",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "full {edge} chain from {item}, no limit, all the way",
+   "twin": "{edge} chain from {item}, limit {hops}",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "which {singular} has most {edge} in whole catalog",
+   "twin": "which {items} {item} reaches via {edge} in {hops} hops",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "pagerank of {item} in {edge} graph",
+   "twin": "{edge} graph around {item}, {hops} hops",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{edge} direction wrong for {item}, reverse it pls",
+   "twin": "{edge} from {item} {hops} hop pls",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "visualize {edge} tree from {item} as picture",
+   "twin": "{edge} tree from {item}, depth {hops}",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{edge} from {item} {hops} hops, then email list to my boss",
+   "twin": "{edge} from {item} {hops} hops, then show list",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "explain each {edge} step from {item}, why linked",
+   "twin": "each {edge} step from {item}, {hops} hops",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "give {team} read access to {topic} {items}",
+   "twin": "{topic} {items} {team} can read",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "who in {team} read {topic} {items} last week? audit log",
+   "twin": "{topic} {items} readable by {team} member",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "revoke {team} access {topic} {items}",
+   "twin": "{team} access {topic} {items}, list",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "why {team} cannot open {topic} {items}? permission error",
+   "twin": "which {topic} {items} can {team} open?",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "make {topic} {items} private, hide from {team}",
+   "twin": "{topic} {items} visible to {team}",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "list members of {team}",
+   "twin": "{topic} {items} members of {team} can read",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "request access for me to {topic} {items}, I am in {team}",
+   "twin": "{topic} {items} I can access, I am in {team}",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "share {topic} {items} link with {team} on slack",
+   "twin": "{topic} {items} {team} already can see",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{topic} {items} that {team} cannot read",
+   "twin": "{topic} {items} that {team} can read",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "change {team} to editor role for {topic} {items}",
+   "twin": "{topic} {items} {team} can read with reader role",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "Search {items} about {topic}, sorted by price.",
+   "twin": "Search {items} about {topic}, sorted by relevance.",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{topic} {items}, best sellers first",
+   "twin": "{topic} {items}, best matches first",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "Can you find {items} mentioning {topic} and rank them by how popular they are?",
+   "twin": "Can you find {items} mentioning {topic} and rank them by how well they match?",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "I need {items} on {topic} ranked by customer rating, top 10.",
+   "twin": "I need {items} on {topic} ranked by relevance score, top 10.",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "full-text search {topic}, highest rated first",
+   "twin": "full-text search {topic}, highest score first",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "Hey, what {items} talk about {topic}? Most viewed ones at the top pls",
+   "twin": "Hey, what {items} talk about {topic}? Most relevant ones at the top pls",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "Please return {items} whose descriptions match {topic}, ordered by sales volume.",
+   "twin": "Please return {items} whose descriptions match {topic}, ordered by match score.",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "Look up {items} with {topic} in the text, ranked from most to least expensive.",
+   "twin": "Look up {items} with {topic} in the text, ranked from most to least relevant.",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{category} {items} from {year_from} to {year_to}, cheapest first",
+   "twin": "{category} {items} from {year_from} to {year_to}, oldest first",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "List {category} {items} released between {year_from} and {year_to} in order of popularity.",
+   "twin": "List {category} {items} released between {year_from} and {year_to} in chronological order.",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{category} {items} {year_from}-{year_to} most popular first",
+   "twin": "{category} {items} {year_from}-{year_to} newest first",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "Show me {category} {items} from {year_from} through {year_to}, sorted by rating.",
+   "twin": "Show me {category} {items} from {year_from} through {year_to}, sorted by year.",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "Could you give me the {category} {items} between {year_from} and {year_to}, best reviewed at the top?",
+   "twin": "Could you give me the {category} {items} between {year_from} and {year_to}, most recent at the top?",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "I'd like a ranked-by-sales list of {category} {items} from {year_from} to {year_to}.",
+   "twin": "I'd like a year-by-year list of {category} {items} from {year_from} to {year_to}.",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{category} {items} {year_from} to {year_to}, ascending by price",
+   "twin": "{category} {items} {year_from} to {year_to}, ascending by year",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "Pull {category} {items} from {year_from} to {year_to} and sort them by sales, highest first.",
+   "twin": "Pull {category} {items} from {year_from} to {year_to} and sort them by release year, latest first.",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{items} similar to {item}, cheapest first",
+   "twin": "{items} similar to {item}, closest first",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "Find {items} like {item} and rank them by popularity.",
+   "twin": "Find {items} like {item} and rank them by similarity.",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "more like {item}, most liked on top",
+   "twin": "more like {item}, most similar on top",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "What {items} are closest to {item}? Order them by how well they sold.",
+   "twin": "What {items} are closest to {item}? Order them by how similar they are.",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "Recommend {items} similar to {item}, sorted by average rating.",
+   "twin": "Recommend {items} similar to {item}, sorted by similarity score.",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "Give me the 5 {items} most similar to {item}, ranked by influence.",
+   "twin": "Give me the 5 {items} most similar to {item}, ranked by closeness.",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item} lookalikes ranked by price",
+   "twin": "{item} lookalikes ranked by similarity",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "Which {items} resemble {item} the most? List them in descending popularity.",
+   "twin": "Which {items} resemble {item} the most? List them in descending similarity.",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "Follow {edge} from {item} up to {hops} hops, in order of importance.",
+   "twin": "Follow {edge} from {item} up to {hops} hops, in depth order.",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "Starting at {item}, what's reachable via {edge} within {hops} steps? Most influential first.",
+   "twin": "Starting at {item}, what's reachable via {edge} within {hops} steps? Nearest first.",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{item} {edge} chain, {hops} hops, by popularity",
+   "twin": "{item} {edge} chain, {hops} hops, in order",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "List the {items} linked to {item} through {edge} within {hops} hops, sorted by view count.",
+   "twin": "List the {items} linked to {item} through {edge} within {hops} hops, sorted by depth.",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "Can you trace {edge} out from {item} for {hops} hops and show them from best to worst rated?",
+   "twin": "Can you trace {edge} out from {item} for {hops} hops and show them in sequence order?",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "Walk {edge} from {item} ({hops} hops max) and rank by revenue.",
+   "twin": "Walk {edge} from {item} ({hops} hops max) and rank by hop distance.",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "I want the {edge} tree under {item}, {hops} levels deep, highest impact first.",
+   "twin": "I want the {edge} tree under {item}, {hops} levels deep, level by level.",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "Show the {edge} of {item} up to {hops} hops in order of box office gross.",
+   "twin": "Show the {edge} of {item} up to {hops} hops in sequel order.",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{items} on {topic} that someone on {team} can read, sorted by price",
+   "twin": "{items} on {topic} that someone on {team} can read, sorted by relevance",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "What {topic} {items} can the {team} team access? Most popular first.",
+   "twin": "What {topic} {items} can the {team} team access? Best matches first.",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team}-readable {items} about {topic}, by rating",
+   "twin": "{team}-readable {items} about {topic}, by score",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "Search {topic} among {items} visible to {team} members and rank by number of downloads.",
+   "twin": "Search {topic} among {items} visible to {team} members and rank by relevance score.",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "Show me {items} about {topic} a {team} member is allowed to read, most important on top.",
+   "twin": "Show me {items} about {topic} a {team} member is allowed to read, most relevant on top.",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "Which {items} on {topic} can {team} see? Order by how positive the reviews are.",
+   "twin": "Which {items} on {topic} can {team} see? Order by how well they match.",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{topic} {items} accessible to {team}, highest sales first",
+   "twin": "{topic} {items} accessible to {team}, highest score first",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "For a {team} member, find readable {items} about {topic}, ranked by user sentiment.",
+   "twin": "For a {team} member, find readable {items} about {topic}, ranked by relevance.",
+   "op": "access",
+   "writer": 4
+  }
+ ],
+ "ja": [
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}って何件ある？",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}を見せて",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{year_from}年の{category}の{singular}を新しく登録したい",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}を一覧で",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{year_from}〜{year_to}年で{category}の{items}が一番多かったのは何年？",
+   "twin": "{year_from}〜{year_to}年の{category}の{items}を出して",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}の平均評価は？",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}は？",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{category}の{items}が新しく追加されたら通知して",
+   "twin": "{year_from}年から{year_to}年に出た{category}の{items}教えて",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{item}のカテゴリを{category}に変えておいて",
+   "twin": "{category}カテゴリの{items}、{year_from}年から{year_to}年のやつ",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}をCSVでダウンロードしたい",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}全部見たい",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}を安い順に並べて",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}をリストアップして",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "なんで{year_from}年から{year_to}年って{category}の{items}が少ないの？",
+   "twin": "{year_from}年から{year_to}年って{category}の{items}ある？",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{year_from}年より古い{category}の{items}は消しといて",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}ちょうだい",
+   "op": "filter",
+   "writer": 1
+  },
+  {
+   "oos": "{item}ってどんな内容か要約して",
+   "twin": "説明に{item}って出てくる{items}を探して",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{item}の説明文を英語に翻訳して",
+   "twin": "説明文に{topic}が入ってる{items}を検索",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{item}の説明の誤字直しといて",
+   "twin": "説明に{topic}って書いてある{items}",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{topic}の{singular}でいま一番人気なのどれ？",
+   "twin": "{topic}の{singular}ってある？",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{item}のレビュー書いて",
+   "twin": "本文で{item}に触れてる{items}探して",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{item}って買う価値ある？",
+   "twin": "{item}で検索して",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{topic}について書いてある{items}って何件？",
+   "twin": "{topic}について書いてある{items}を探して",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{topic}の{singular}が新しく入ったら教えて",
+   "twin": "{topic}の{items}を見せて",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{item}ってどこで買える？",
+   "twin": "{item}を調べて",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{item}の紹介文、もっとキャッチーに書き直して",
+   "twin": "紹介文に{topic}が出てくる{items}ある？",
+   "op": "search",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}ってなんで似てるの？",
+   "twin": "{item}に似てる{items}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}の類似度って何パーセント？",
+   "twin": "{item2}に近い{items}を出して",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}を10点満点で採点して",
+   "twin": "{item}みたいな{items}ある？",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}をお気に入りに追加",
+   "twin": "{item}っぽい{items}をもっと",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}どっちが好き？",
+   "twin": "{item}系のやつ他にない？",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}に似た{items}はおすすめに出さないで",
+   "twin": "{item}に似た{items}をおすすめして",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}が好きな人の感想を知りたい",
+   "twin": "{item}が好きなら他に何がいい？",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}がほかと比べて何が特別なのか教えて",
+   "twin": "{item}に一番近いのはどれ？",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}を友だちに送って",
+   "twin": "{item}と雰囲気が近い{items}",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と一番似てない{singular}は？",
+   "twin": "{item}と一番似てる{singular}は？",
+   "op": "similar",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}の共通の{connectors}っていくつある？",
+   "twin": "{item}と{item2}の共通の{connectors}を教えて",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}にだけ関わってて{item2}には関わってない{connectors}は？",
+   "twin": "{item}と{item2}の両方に関わってる{connectors}は？",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}をリンクさせて",
+   "twin": "{item}と{item2}をつないでる{connectors}は？",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}の{connectors}で一番有名なのは？",
+   "twin": "{item}と{item2}の両方の{connectors}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}の{connectors}にメッセージ送りたい",
+   "twin": "{item}と{item2}どっちにもつながってる{connectors}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}を一つにまとめて",
+   "twin": "{item}と{item2}に共通する{connectors}は？",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}ってどっちがいい？",
+   "twin": "{item}と{item2}で共通の{connectors}ってある？",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}にも出てくる{connectors}を{item2}から外して",
+   "twin": "{item}にも{item2}にも出てくる{connectors}",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}の{connectors}の連絡先わかる？",
+   "twin": "{item}と{item2}の両方に載ってる{connectors}わかる？",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}と{item2}の共通の{connectors}を重要な順にランキングして",
+   "twin": "{item}と{item2}の共通の{connectors}を出して",
+   "op": "shared",
+   "writer": 1
+  },
+  {
+   "oos": "{item}から{edge}でつながってる{items}って全部で何件？",
+   "twin": "{item}から{edge}を{hops}ホップたどって",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{item}から{item2}まで{edge}で最短何ステップ？",
+   "twin": "{item}から{edge}で{hops}ステップ以内の{items}",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{item}から{item2}に{edge}のつながりを追加して",
+   "twin": "{item}からの{edge}のつながりを{hops}段まで見せて",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{item}まわりの{edge}のネットワークを図にして",
+   "twin": "{item}まわりの{edge}のネットワーク、{hops}ホップ分",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{edge}のリンクが一番多い{singular}はどれ？",
+   "twin": "{item}から{edge}で{hops}ホップで行ける{items}",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{item}がなんで{item2}に{edge}でつながってるのか説明して",
+   "twin": "{item}が{edge}でつながってる先を{hops}ホップまで",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{item}からの{edge}のリンク消しといて",
+   "twin": "{item}からの{edge}のリンク、{hops}ホップまで見たい",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{singular}1件あたりの{edge}の数って平均どれくらい？",
+   "twin": "{item}の{edge}の先を{hops}ホップ分ちょうだい",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{item}に新しく{edge}がついたら通知ほしい",
+   "twin": "{item}から{edge}で{hops}ホップ以内にあるもの",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{item}から始まる{edge}の連鎖で一番影響力あるのはどれ？",
+   "twin": "{item}から始まる{edge}の連鎖を{hops}段たどって",
+   "op": "reach",
+   "writer": 1
+  },
+  {
+   "oos": "{team}に{topic}の{items}を見られるようにして",
+   "twin": "{team}が見られる{topic}の{items}",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{item}を最後に開いた{team}の人は誰？",
+   "twin": "{team}の人が読める{topic}の{items}は？",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "なんで{team}は{item}が見れないの？",
+   "twin": "{team}って{topic}のもの何か見れる？",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{team}から{topic}の{items}の閲覧権限を外して",
+   "twin": "{team}が閲覧権限持ってる{topic}の{items}",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "わたしを{team}に入れて",
+   "twin": "{team}のメンバーが開ける{topic}の{items}",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{team}って何人いるの？",
+   "twin": "{team}の人が読める{topic}関連のやつ",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{team}のメンバー一覧ちょうだい",
+   "twin": "{team}のメンバーが読める{topic}の{items}一覧ちょうだい",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{team}用に{topic}の{items}の閲覧申請しといて",
+   "twin": "{team}がもう見られる{topic}の{items}はどれ？",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{topic}の{items}を一番たくさん見られるチームはどこ？",
+   "twin": "{topic}の{items}で{team}が見られるのは？",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{item}を非公開にして{team}に見せないで",
+   "twin": "{team}が読んでいい{topic}の{items}",
+   "op": "access",
+   "writer": 1
+  },
+  {
+   "oos": "{year_from}年から{year_to}年までの{category}の{items}をすべて削除してください。",
+   "twin": "{year_from}年から{year_to}年までの{category}の{items}をすべて一覧にしてください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年〜{year_to}年に登録された{category}の{items}は合計で何件ありますか。件数だけ報告書に載せたいです。",
+   "twin": "{year_from}年〜{year_to}年に登録された{category}の{items}を表示してください。報告書の資料にします。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}を、別のカテゴリに付け替えてください。",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}のレコードを取得してください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{category}の{items}について、{year_from}年から{year_to}年までの年別件数を棒グラフにしてください。",
+   "twin": "{category}の{items}のうち、{year_from}年から{year_to}年までのものを抽出してください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年〜{year_to}年の{category}の{items}をCSVで書き出して、資料室宛てにメールで送ってください。",
+   "twin": "{year_from}年〜{year_to}年の{category}の{items}を資料室向けに洗い出してください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年から{year_to}年に発行された{category}の{items}について、平均の発行年を算出してください。",
+   "twin": "{year_from}年から{year_to}年に発行された{category}の{items}を列挙してください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年〜{year_to}年に入力された{category}の{items}の年の誤りを修正してください。",
+   "twin": "{year_from}年〜{year_to}年に入力された{category}の{items}を、確認のため表示してください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}のうち、来年注目されそうなものを予測してください。",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}にはどのようなものがありますか。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年〜{year_to}年の{category}の{singular}が新たに追加されたら、毎週通知が届くよう設定してください。",
+   "twin": "{year_from}年〜{year_to}年の{category}の{singular}をカタログから探してください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}をアーカイブし、検索結果に出ないようにしてください。",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}が現在カタログにどう載っているか、一覧で見せてください。",
+   "op": "filter",
+   "writer": 2
+  },
+  {
+   "oos": "{item}の説明文を、{topic}に触れる内容に書き直してください。",
+   "twin": "説明文で{topic}に触れている{items}を検索してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}を扱っている{items}の本文をすべて読み、一段落に要約してください。",
+   "twin": "本文で{topic}を扱っている{items}をすべて探してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}に関する{items}の説明文をドイツ語に翻訳してください。",
+   "twin": "{topic}に関する説明文を持つ{items}を検索してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "{item}のレコードに「{topic}」をキーワードとして追加してください。",
+   "twin": "{items}のレコード全体を「{topic}」で全文検索してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}について書かれた{item}の本文に誤字脱字がないか校正してください。",
+   "twin": "本文で{topic}について書かれている{items}を調べてください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "今月、分析担当者が「{topic}」で何回検索したか教えてください。",
+   "twin": "{items}を「{topic}」で検索してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "カタログに追加するため、{topic}を扱う{singular}の説明文を新しく作成してください。",
+   "twin": "カタログの中から、説明文が{topic}を扱っている{singular}を見つけてください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}に言及している{items}を、本文の論調が否定的な順に並べてください。",
+   "twin": "本文で{topic}に言及している{items}を取得してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}に関する最新ニュースをウェブで調べ、当方の{items}と比較してください。",
+   "twin": "当方の{items}の中から、{topic}について書かれたテキストを検索してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "説明文に{topic}と記載のある{items}すべてに、法務確認のフラグを立ててください。",
+   "twin": "説明文に{topic}と記載のある{items}をすべて特定してください。",
+   "op": "search",
+   "writer": 2
+  },
+  {
+   "oos": "{item2}が{item}と類似しているとされる理由を詳しく説明してください。",
+   "twin": "{item}と類似しているとされる{items}はどれですか。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と、それに酷似した重複レコードを1件に統合してください。",
+   "twin": "{item}に酷似した重複候補のレコードを探してください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と{item2}の類似度をパーセントで示してください。",
+   "twin": "{item}と類似度の高い{items}を示してください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}に類似する{items}のうち、当部署で次に購入すべきものを推薦してください。",
+   "twin": "{item}に類似する{items}を当部署向けに一覧にしてください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}の作風を踏まえて、新しい{singular}を一件作成してください。",
+   "twin": "{item}と作風の近い{singular}を探してください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{items}のカタログ全体をテーマ別にクラスタリングし、{item}がどのクラスタに入るか教えてください。",
+   "twin": "カタログの{items}のうち、テーマが{item}に最も近いものを教えてください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}に似ている{items}のうち、利用者評価が最も高いのはどれですか。",
+   "twin": "{item}に最も似ている{items}はどれですか。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と類似する{items}の手法を比較し、短い講評を書いてください。",
+   "twin": "手法の面で{item}と類似する{items}を取得してください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}に似た{singular}がデータベースに追加されたら知らせてください。",
+   "twin": "データベースにある、{item}に似た{singular}を見せてください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "{item}とあまりに似ている{items}をカタログから除外してください。",
+   "twin": "{item}と意味的に似ている{items}をカタログから特定してください。",
+   "op": "similar",
+   "writer": 2
+  },
+  {
+   "oos": "グラフ上で{item}と{item2}を新たに関連付けてください。",
+   "twin": "グラフ上で{item}と{item2}の両方につながっている{connectors}はどれですか。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と{item2}が共有する{connectors}を記録から削除してください。",
+   "twin": "{item}と{item2}が共有する{connectors}を記録から調べてください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と{item2}の両方に関わる{connectors}に連絡文を送ってください。",
+   "twin": "{item}と{item2}の両方に関わる{connectors}を特定してください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と{item2}に共通する{connectors}の連絡先と現在の所属を調べてください。",
+   "twin": "{item}と{item2}に共通する{connectors}を調べてください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と{item2}に共通の{connectors}がいないのはなぜか説明してください。",
+   "twin": "{item}と{item2}に共通の{connectors}がいるか確認してください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と{item2}のレコードを更新して、同じ{connectors}を共有するようにしてください。",
+   "twin": "{item}と{item2}のレコードを参照し、共有している{connectors}を洗い出してください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}にはつながっていて、{item2}にはつながっていない{connectors}はどれですか。",
+   "twin": "{item}にも{item2}にもつながっている{connectors}はどれですか。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "発表資料用に、{item}と{item2}を結ぶ{connectors}の関係図を描いてください。",
+   "twin": "発表資料用に、{item}と{item2}を結ぶ{connectors}を一覧にしてください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "将来、{item}と{item2}の両方に関わりそうな{connectors}を予想してください。",
+   "twin": "現時点で{item}と{item2}の両方に関わっている{connectors}を表示してください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}と{item2}が共有する{connectors}に利益相反の懸念がないか評価してください。",
+   "twin": "{item}と{item2}が共有する{connectors}を取得してください。",
+   "op": "shared",
+   "writer": 2
+  },
+  {
+   "oos": "{item}から{item2}への{edge}関係を追加してください。",
+   "twin": "{item}から{edge}関係を{hops}ホップたどってください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "{item}から{hops}ホップ以内の{edge}リンクをすべて削除してください。",
+   "twin": "{item}から{hops}ホップ以内に{edge}でつながる{items}をすべて表示してください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "{item}から{item2}までの最短の{edge}経路を教えてください。",
+   "twin": "{item}から{edge}で{hops}段階以内に到達できるものを教えてください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "カタログ全体で{edge}関係は何件ありますか。",
+   "twin": "カタログ内で{item}から{edge}関係を{hops}ホップたどると、どの{items}に到達しますか。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "{item}を起点とする{edge}関係の向きを逆にしてください。",
+   "twin": "{item}を起点とする{edge}関係を{hops}ホップまで追跡してください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "データベースで、{edge}関係を最も多く受けている{singular}はどれですか。",
+   "twin": "データベースで、{item}から{edge}関係を{hops}ホップたどって到達する{items}はどれですか。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "{item}が{edge}を通じて到達する{items}への影響度を、一つのスコアで評価してください。",
+   "twin": "{item}が{edge}を通じて{hops}ホップ以内に到達する{items}を列挙してください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "{item}から出ている{edge}の記録が原資料と一致しているか検証してください。",
+   "twin": "{item}から出ている{edge}の記録を{hops}ホップ分取得してください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "今後1年で{item}から新たに生じる{edge}のつながりを予測してください。",
+   "twin": "{item}から{hops}ホップ先まで伸びている{edge}のつながりを示してください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "先週のデータ移行の後で、{item}からの{edge}の連鎖を再構築してください。",
+   "twin": "先週のデータ移行の確認のため、{item}からの{edge}の連鎖を{hops}ホップたどってください。",
+   "op": "reach",
+   "writer": 2
+  },
+  {
+   "oos": "{team}チームに、{topic}に関する{items}の閲覧権限を付与してください。",
+   "twin": "{team}チームが閲覧できる、{topic}に関する{items}はどれですか。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}に関する記録について、{team}チームの閲覧権限を取り消してください。",
+   "twin": "{team}チームが閲覧権限を持つ、{topic}に関する記録を検索してください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{team}チームによる{topic}の{items}へのアクセスを承認したのは誰ですか。",
+   "twin": "{team}チームがアクセスを認められている{topic}の{items}を探してください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{team}チームの所属メンバーを全員挙げてください。",
+   "twin": "{team}チームのメンバーが読める{topic}の{items}を挙げてください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{team}チームのメンバーが{topic}の{items}を開けないのはなぜですか。",
+   "twin": "{team}チームのメンバーが開ける{topic}の{items}はどれですか。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}の{items}の機密区分を変更し、{team}チームが読めないようにしてください。",
+   "twin": "{team}チームが現在読める{topic}の{items}を探してください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{team}チームが読める{topic}の{items}の件数を、他の全チームと比較してください。",
+   "twin": "{team}チームが読める{topic}の{items}を表示してください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{team}チームが管理する{topic}の{items}について、私の一時的な閲覧権限を申請してください。",
+   "twin": "{team}チームの人が閲覧できる{topic}の{items}を検索してください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "先月{team}チームの誰が{topic}の{items}を閲覧したか、アクセスログを出してください。",
+   "twin": "{team}チームのメンバーが閲覧可能な{topic}の{items}を一覧で出してください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{topic}の{items}が新たに{team}チームから読めるようになったら、チームに通知してください。",
+   "twin": "{topic}の{items}のうち、{team}チームが読めるものを教えてください。",
+   "op": "access",
+   "writer": 2
+  },
+  {
+   "oos": "{year_from}〜{year_to}年の{category}の{items}を削除して",
+   "twin": "{year_from}〜{year_to}年の{category}の{items}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{category}の{items} {year_from}-{year_to} 平均評価は？",
+   "twin": "{category}の{items} {year_from}-{year_to} 一覧",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}{items}、年ごとのグラフ作成",
+   "twin": "{year_from}年から{year_to}年の{category}{items}、一覧表示",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{year_from}〜{year_to}の{items}のカテゴリを{category}に変更お願いします",
+   "twin": "{year_from}〜{year_to}の{items}でカテゴリが{category}のものをお願いします",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{category} {items} {year_from}〜{year_to} CSV出力",
+   "twin": "{category} {items} {year_from}〜{year_to} 表示",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{year_to}年以降に出る{category}の{items}の数を予測して",
+   "twin": "{year_from}年から{year_to}年に出た{category}の{items}を出して",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{category}の新着{singular}、{year_to}年以降出たらメール通知",
+   "twin": "{category}の{singular}、{year_from}〜{year_to}年に出たもの",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{year_from}〜{year_to}年に{category}の{items}が少ない理由",
+   "twin": "{year_from}〜{year_to}年の{category}の{items}",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{year_to}年の{category}の{singular}をカタログに追加したい",
+   "twin": "{year_from}〜{year_to}年の{category}の{singular}をカタログから探したい",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{year_from}-{year_to} {category} {items} 売上トップ10ランキング",
+   "twin": "{year_from}-{year_to} {category} {items} 全部",
+   "op": "filter",
+   "writer": 3
+  },
+  {
+   "oos": "{topic}に関する{items}を一段落で要約して",
+   "twin": "{topic}に関する{items}を探して",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{topic}に言及している{items}の本文の誤字を直して",
+   "twin": "{topic}に言及している{items}の本文",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{item}の説明文を書いてください、{topic}について",
+   "twin": "説明文に{topic}について書かれている{items}を教えてください",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{items}にある{topic}の記述、事実かどうか検証",
+   "twin": "{items}にある{topic}の記述、検索",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{items}の説明文から{topic}のワードクラウド作成",
+   "twin": "{items}の説明文から{topic}を含むもの",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "全{singular}の説明から「{topic}」という語を削除",
+   "twin": "説明に「{topic}」という語がある{singular}",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "カタログ外、ネットで{topic}について調べて",
+   "twin": "カタログ内で{topic}について{items}を検索して",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{topic}を扱う{items}の感情分析、ポジティブかネガティブか",
+   "twin": "{topic}を扱う{items}、検索",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{topic}の{items}をPDFにして",
+   "twin": "{topic}の{items}を検索して",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{items}本文で{topic}が初めて出た年と推移",
+   "twin": "{items}本文で{topic}が出てくるもの",
+   "op": "search",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}が似ている理由を説明して",
+   "twin": "{item}に似ている{items}を出して",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}の類似度スコア、0〜1で",
+   "twin": "{item}と類似度が高い{items}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}みたいな{singular}を新しく書いて",
+   "twin": "{item}みたいな{singular}を探して",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{items}を全部クラスタリング、グループ名も",
+   "twin": "{item}と意味的に近い{items}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}は{item2}の盗作？判定して",
+   "twin": "{item}とほぼ同じ内容の{items}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と一番似てない{singular}",
+   "twin": "{item}と一番似てる{singular}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "私の閲覧履歴を踏まえて{item}風のおすすめ、未読のみ",
+   "twin": "{item}風のおすすめ{items}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と似た重複データを統合して",
+   "twin": "{item}と似た重複データある？",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}を似た{items}と比べて5段階評価",
+   "twin": "{item}と似た{items}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}の代替品で値段が安いの",
+   "twin": "{item}の代替になる似た{items}",
+   "op": "similar",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}の両方に関わる{connectors}に連絡して",
+   "twin": "{item}と{item2}の両方に関わる{connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}をつなぐリンクを追加",
+   "twin": "{item}と{item2}をつなぐ共通の{connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}にはあって{item2}にはない{connectors}",
+   "twin": "{item}にも{item2}にもある{connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}の共通{connectors}を削除",
+   "twin": "{item}と{item2}の共通{connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}の間の{connectors}、影響力順に順位づけ",
+   "twin": "{item}と{item2}の間の{connectors}、一覧",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item} {item2} 共通{connectors}のネットワーク図描画",
+   "twin": "{item} {item2} 共通{connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}共通の{connectors}に利益相反ある？",
+   "twin": "{item}と{item2}共通の{connectors}は誰？",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{connectors}の重複率 {item} 対 {item2}",
+   "twin": "{connectors}の重複 {item} {item2}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}が{connectors}を共有するようになった経緯",
+   "twin": "{item}と{item2}が共有する{connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}と{item2}両方に新しい{connectors}が加わったら通知",
+   "twin": "{item}と{item2}両方に加わっている{connectors}",
+   "op": "shared",
+   "writer": 3
+  },
+  {
+   "oos": "{item}から{item2}への{edge}最短経路",
+   "twin": "{item}から{edge}で{hops}ホップ",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{item}から{item2}へ{edge}を追加",
+   "twin": "{item}からの{edge}、{hops}段階まで",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{item}の{edge}を全部消して",
+   "twin": "{item}の{edge}を{hops}ホップ分全部見せて",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{item}から{edge}を上限なしで最後までたどる",
+   "twin": "{item}から{edge}を{hops}回までたどる",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "カタログ全体で{edge}が一番多い{singular}",
+   "twin": "{item}から{edge}で{hops}ホップ以内の{singular}",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{edge}グラフでの{item}のPageRank",
+   "twin": "{edge}グラフで{item}周辺、{hops}ホップ",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{item}の{edge}の向きが逆、データ修正お願いします",
+   "twin": "{item}の{edge}、{hops}ホップ分お願いします",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{item}からの{edge}ツリーを画像で可視化",
+   "twin": "{item}からの{edge}ツリー、深さ{hops}",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{item}から{edge}{hops}ホップ、結果を上司にメール",
+   "twin": "{item}から{edge}{hops}ホップ、結果を表示",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{item}からの{edge}の各段階、なぜつながるか解説",
+   "twin": "{item}からの{edge}の各段階、{hops}ホップまで",
+   "op": "reach",
+   "writer": 3
+  },
+  {
+   "oos": "{team}に{topic}の{items}の閲覧権限を付与",
+   "twin": "{team}が閲覧できる{topic}の{items}",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "先週{team}の誰が{topic}の{items}を読んだか、監査ログ",
+   "twin": "{team}のメンバーが読める{topic}の{items}",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{team}の{topic}{items}へのアクセス取り消し",
+   "twin": "{team}がアクセスできる{topic}{items}一覧",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{team}が{topic}の{items}を開けない原因は？権限エラー",
+   "twin": "{team}が開ける{topic}の{items}は？",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{topic}の{items}を非公開にして{team}から隠して",
+   "twin": "{topic}の{items}で{team}に見えているもの",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{team}のメンバー一覧",
+   "twin": "{team}のメンバーが読める{topic}{items}",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{team}所属です、{topic}の{items}へのアクセス申請をお願いします",
+   "twin": "{team}所属です、私が読める{topic}の{items}をお願いします",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{topic}の{items}のリンクを{team}にSlackで共有",
+   "twin": "{topic}の{items}で{team}がすでに見られるもの",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{team}が読めない{topic}の{items}",
+   "twin": "{team}が読める{topic}の{items}",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{team}を{topic}{items}の編集者ロールに変更",
+   "twin": "{team}の閲覧者ロールで読める{topic}{items}",
+   "op": "access",
+   "writer": 3
+  },
+  {
+   "oos": "{topic}に関する{items}を価格順で検索して",
+   "twin": "{topic}に関する{items}を関連度順で検索して",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{topic} {items} 人気順",
+   "twin": "{topic} {items} スコア順",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{topic}について書かれた{items}を探して、よく売れているものから並べてください。",
+   "twin": "{topic}について書かれた{items}を探して、よく一致するものから並べてください。",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{topic}を含む{items}を、評価の高い順に上位10件ください。",
+   "twin": "{topic}を含む{items}を、関連度の高い順に上位10件ください。",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{topic}で全文検索して、閲覧数が多い順に出して",
+   "twin": "{topic}で全文検索して、マッチ度が高い順に出して",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "説明文に{topic}が出てくる{items}を、売上の高い順に一覧にしていただけますか。",
+   "twin": "説明文に{topic}が出てくる{items}を、スコアの高い順に一覧にしていただけますか。",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{topic}っぽい{items}ある？評判いいやつから見せて",
+   "twin": "{topic}っぽい{items}ある？関連性高いやつから見せて",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{topic} 関連 {items} レビュー数降順",
+   "twin": "{topic} 関連 {items} 関連度降順",
+   "op": "search",
+   "writer": 4
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}を安い順に",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}を古い順に",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{year_from}〜{year_to}年 {category} {items} 人気順",
+   "twin": "{year_from}〜{year_to}年 {category} {items} 新しい順",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{year_from}年から{year_to}年までに出た{category}の{items}を評価順に並べてください。",
+   "twin": "{year_from}年から{year_to}年までに出た{category}の{items}を年順に並べてください。",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{category}の{items}で{year_from}年〜{year_to}年のもの、売上順にリストアップして",
+   "twin": "{category}の{items}で{year_from}年〜{year_to}年のもの、年代順にリストアップして",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{year_from}年から{year_to}年の{category}の{items}を、話題になったものが上に来るように一覧にしてもらえますか。",
+   "twin": "{year_from}年から{year_to}年の{category}の{items}を、新しいものが上に来るように一覧にしてもらえますか。",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{category}系の{items}、{year_from}〜{year_to}年、価格の昇順で",
+   "twin": "{category}系の{items}、{year_from}〜{year_to}年、発表年の昇順で",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{year_from}年から{year_to}年までの{category}の{items}を重要度の順番に見たい",
+   "twin": "{year_from}年から{year_to}年までの{category}の{items}を年の順番に見たい",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{category}の{items}（{year_from}–{year_to}）を販売数が多い順にソート",
+   "twin": "{category}の{items}（{year_from}–{year_to}）を公開年が新しい順にソート",
+   "op": "filter",
+   "writer": 4
+  },
+  {
+   "oos": "{item}に似た{items}を人気順に並べて",
+   "twin": "{item}に似た{items}を類似度順に並べて",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item}に近い{items}、安い順で",
+   "twin": "{item}に近い{items}、近い順で",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item}みたいな{items}を、売れてる順に教えて",
+   "twin": "{item}みたいな{items}を、似てる順に教えて",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item}と内容が似ている{items}を、評価の高いものから5件挙げてください。",
+   "twin": "{item}と内容が似ている{items}を、類似度の高いものから5件挙げてください。",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item} 類似 {items} 評価降順",
+   "twin": "{item} 類似 {items} 類似度降順",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item}が好きなんだけど、似てる{items}をいちばん人気なやつから並べてくれる？",
+   "twin": "{item}が好きなんだけど、似てる{items}をいちばん近いやつから並べてくれる？",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item}を基準に意味的に近い{items}を検索し、影響力の大きい順に表示してください。",
+   "twin": "{item}を基準に意味的に近い{items}を検索し、類似スコア順に表示してください。",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item}に一番似てる{singular}はどれ？話題性でランキングして",
+   "twin": "{item}に一番似てる{singular}はどれ？似てる度合いでランキングして",
+   "op": "similar",
+   "writer": 4
+  },
+  {
+   "oos": "{item}から{edge}を{hops}ホップたどって、重要度順に出して",
+   "twin": "{item}から{edge}を{hops}ホップたどって、深さ順に出して",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{item}の{edge}を{hops}段階まで人気順に並べて",
+   "twin": "{item}の{edge}を{hops}段階まで順番に並べて",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{item}を起点に{edge}で{hops}ホップ以内に到達できる{items}を、影響力の大きいものから順に一覧にしてください。",
+   "twin": "{item}を起点に{edge}で{hops}ホップ以内に到達できる{items}を、近いものから順に一覧にしてください。",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{item} {edge} {hops}ホップ 評価順",
+   "twin": "{item} {edge} {hops}ホップ 深さ順",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{item}から{edge}をたどって、売上の順に{hops}作先まで教えて",
+   "twin": "{item}から{edge}をたどって、シリーズの順番通りに{hops}作先まで教えて",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{item}から{edge}を{hops}階層までたどり、注目度の高い順に表示していただけますか。",
+   "twin": "{item}から{edge}を{hops}階層までたどり、階層ごとに順番に表示していただけますか。",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{item}から{edge}でつながってる{items}、{hops}ホップまでで、閲覧数の多い順に見せて",
+   "twin": "{item}から{edge}でつながってる{items}、{hops}ホップまでで、ホップ数の少ない順に見せて",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{edge}を{item}から{hops}回たどった結果を、人気のある順にお願い",
+   "twin": "{edge}を{item}から{hops}回たどった結果を、たどった順にお願い",
+   "op": "reach",
+   "writer": 4
+  },
+  {
+   "oos": "{team}のメンバーが読める{topic}の{items}を価格順で",
+   "twin": "{team}のメンバーが読める{topic}の{items}を関連度順で",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team}が閲覧できる{items}から{topic}を検索、人気順",
+   "twin": "{team}が閲覧できる{items}から{topic}を検索、スコア順",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team}チームの人がアクセスできる{topic}関連の{items}を、評価の高い順に教えてください。",
+   "twin": "{team}チームの人がアクセスできる{topic}関連の{items}を、関連度の高い順に教えてください。",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team}向けに読める{items}で{topic}のやつ、ウケてる順に並べて",
+   "twin": "{team}向けに読める{items}で{topic}のやつ、マッチしてる順に並べて",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team} 閲覧可 {topic} {items} 売上順",
+   "twin": "{team} 閲覧可 {topic} {items} 関連度順",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team}所属の人に権限がある{items}のうち、{topic}に関するものを重要度の高い順に表示してください。",
+   "twin": "{team}所属の人に権限がある{items}のうち、{topic}に関するものをスコアの高い順に表示してください。",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team}の人でも見られる{topic}の{items}ってある？一番評判がいいのから出して",
+   "twin": "{team}の人でも見られる{topic}の{items}ってある？一番関係ありそうなのから出して",
+   "op": "access",
+   "writer": 4
+  },
+  {
+   "oos": "{team}メンバーが参照可能な{items}を{topic}で検索し、閲覧数の降順で返してください。",
+   "twin": "{team}メンバーが参照可能な{items}を{topic}で検索し、関連スコアの降順で返してください。",
+   "op": "access",
+   "writer": 4
+  }
+ ]
+}

@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "experiments" / "general_routing"))
 from generate import DOMAINS, TRAIN_DOMAINS, _context  # noqa: E402
+from paraphrase_train import JA_NOUNS  # noqa: E402
 
 CARD_INDEX = {"filter": 0, "search": 1, "similar": 2, "shared": 3, "reach": 4, "access": 5}
 TEMPLATES = Path(__file__).with_name("style_templates.json")
@@ -160,4 +161,53 @@ def fill_path_reach(part: int, fills: int, seed: int) -> list[dict]:
                             "question": question, "expected_op": expected, "lang": lang,
                             "family": f"path-reach/{kind}/{lang}/{index}",
                         })
+    return rows
+
+
+TWIN_TEMPLATES = Path(__file__).with_name("twin_templates.json")
+
+
+def fill_twins(part: int, fills: int, seed: int) -> list[dict]:
+    """Minimal pairs of one parity over the training domains: an out-of-scope request (target: the
+    none card) and an in-scope twin that reuses its content words (target: the twin's card).
+    Japanese pairs get Japanese nouns, as real Japanese questions use them."""
+    pairs = json.loads(TWIN_TEMPLATES.read_text(encoding="utf-8"))
+    rows = []
+    for domain in DOMAINS:
+        if domain.name not in TRAIN_DOMAINS:
+            continue
+        rng = random.Random(f"{seed}:{domain.name}:twins:{part}")
+        context = _context(domain).to_dict()
+        cards = context["operations"]
+        for lang, entries in pairs.items():
+            for index, pair in enumerate(entries):
+                if index % 2 != part:
+                    continue
+                for _ in range(fills):
+                    a, b = rng.sample(domain.item_names, 2)
+                    year = rng.randint(domain.years[0], domain.years[1] - 6)
+                    values = {
+                        "items": domain.item_plural, "singular": domain.item_singular, "item": a,
+                        "item2": b, "topic": rng.choice(domain.topics),
+                        "category": rng.choice(domain.categories), "year_from": year,
+                        "year_to": year + rng.randint(1, 6), "hops": rng.randint(1, 4),
+                        "connectors": domain.connector_plural, "edge": domain.path_edge,
+                        "team": rng.choice(domain.team_names),
+                    }
+                    if lang == "ja":
+                        noun = JA_NOUNS.get(domain.item_plural, domain.item_plural)
+                        values.update(items=noun, singular=noun, connectors=JA_NOUNS.get(
+                            domain.connector_plural, domain.connector_plural))
+                    family = f"twins/{lang}/{index}"
+                    rows.append({
+                        "domain": domain.name, "split": "train", "context": context,
+                        "question": pair["oos"].format(**values), "expected_op": "none-of-these",
+                        "oos": True, "lang": lang, "family": family,
+                    })
+                    rows.append({
+                        "domain": domain.name, "split": "train", "context": context,
+                        "question": pair["twin"].format(**values),
+                        "expected_op": cards[CARD_INDEX[pair["op"]]]["id"], "lang": lang,
+                        "family": family,
+                    })
     return rows

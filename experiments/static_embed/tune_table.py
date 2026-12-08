@@ -47,7 +47,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from templates import fill_oos, fill_path_reach, fill_templates  # noqa: E402
+from templates import fill_oos, fill_path_reach, fill_templates, fill_twins  # noqa: E402
 
 TABLE_ROWS = ROOT / "target" / "release" / "examples" / "table_rows"
 # The text of the abstain "card" (`glev_student::hybrid::NONE_CARD_TEXT`): every question is also
@@ -87,7 +87,11 @@ def main() -> None:
     parser.add_argument("--none-card", action="store_true",
                         help="score every question against NONE_CARD_TEXT too and train the "
                              "out-of-scope templates to land nearest it")
+    parser.add_argument("--twins", action="store_true",
+                        help="also train on twin_templates.json (needs --none-card): out-of-scope "
+                             "requests paired with in-scope twins that share their words")
     parser.add_argument("--fills", type=int, default=3)
+    parser.add_argument("--twin-fills", type=int, default=3)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--lr", type=float, default=0.3)
     parser.add_argument("--tau", type=float, default=20.0)
@@ -104,6 +108,10 @@ def main() -> None:
         examples += fill_path_reach(0, args.fills, args.seed)
     if args.none_card:
         examples += fill_oos(0, args.fills, args.seed)
+    if args.twins:
+        if not args.none_card:
+            parser.error("--twins needs --none-card")
+        examples += fill_twins(0, args.twin_fills, args.seed)
     if args.heldout_out:
         args.heldout_out.parent.mkdir(parents=True, exist_ok=True)
         heldout = fill_templates(1, 1, args.seed)

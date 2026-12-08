@@ -212,3 +212,43 @@ questions such as "本文に X を含む文書" and "X を全文から拾いた�
 0.2, filling the new templates once, or dropping those that share catalog words (検索, 本文, read,
 search, …) brought it down only to 3.4–5.1%. Cue-free out-of-scope questions that still pass
 (about 12%) are left to the rule list and the threshold.
+
+## Minimal pairs for the none card (2026-12-08, not shipped)
+
+The +600 out-of-scope templates above failed because they share catalog words with in-scope
+questions, so the table learned the words as out-of-scope cues. `twin_templates.json` pairs each
+out-of-scope request with an in-scope twin that reuses its words, so that only the request type
+differs: 360 pairs (EN/JA) from three LLM writers given only the six operation definitions
+(personas: everyday users, professionals, terse queries and non-native speakers), plus 80 pairs
+from a fourth writer about ordering. The first round taught "〜順に並べて" as an out-of-scope cue
+(the writers' twins never asked for an order), and in-scope questions that ask for results by
+relevance or similarity ("類似度で並べて", "続編を順番に") abstained on the dev splits; the fourth
+writer was told what each operation returns and wrote twins ordered by it and out-of-scope
+requests ordered by what the catalog does not hold (price, popularity). Japanese pairs are filled
+with Japanese nouns (`paraphrase_train.JA_NOUNS`). `tune_table.py --twins` trains on the even
+pairs (three fillings); `none_eval.py` prints the none card's abstention per margin, without the
+rule and the threshold, over in-scope dev (fixture and blind dev, held-out style, path/reach and
+twin templates), out-of-scope dev (probe_dev, held-out out-of-scope and twin templates) and the
+test sets.
+
+The margin is chosen on dev: the largest out-of-scope abstention whose in-scope dev abstention
+stays at or below v6's at 0.1 (0.43%), which gives 0.2. None card alone, mean of seeds 7, 11, 13:
+
+| | v6 (margin 0.1) | twins (margin 0.2) |
+| --- | --: | --: |
+| in-scope dev (7,349–7,549) | 0.43% | 0.37% |
+| in-scope real_dev (36) | 0.0% | 0.0% |
+| out-of-scope dev, held-out templates and probe_dev | 35.3% | 44.9% |
+| probe_dev (84) | 63.5% | 74.6% |
+| in-scope test (697) | 0.4% | 0.5% |
+| in-scope real_test and wild (140) | 0.2% | 2.1% |
+| probe_test (84) | 63.5% | 67.9% |
+
+In the production route (with the rule and the per-graph threshold): probe_dev 83.3 → 93.2,
+but probe_test 88.1 → 86.5 (the questions the none card newly catches are mostly ones the
+threshold already caught), in-scope questions abstained 0.7% → 1.0%, pooled/test top-1 97.8 →
+97.4. The real test rows that now abstain are Japanese questions in unseen domains
+("プライバシーが争点になった判例を全文から拾いたい。", "Platform が読めて、GraphRAG retrieval
+に似ている文書を返して。"). Not shipped: the dev gain does not carry to the unseen probe
+templates. The minimal pairs are kept for a later abstain model; the none card on a static
+embedding appears to be near its limit for cue-free out-of-scope questions.
