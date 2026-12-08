@@ -109,3 +109,34 @@ Top-1, mean of seeds 7, 11 and 13 (the table's seed is 7 unless noted):
 Not shipped: the gains are within seed noise on the test splits and the v3 table loses
 probe_dev abstention. The shipped student and table stay; v3 is the corpus to build from when
 either is retrained for another reason.
+
+## A harder out-of-scope probe and a learned abstain head (2026-12-08, not shipped)
+
+`suites/oos-probe-v2.jsonl` (`oos_probe.py --version v2`): 120 cue-free out-of-scope templates
+(60 English and their Japanese counterparts, from an LLM writer shown only the six operation
+descriptions and the rule's cue list to avoid), filled over the blind domains; template i of both
+languages goes to the same split (`probe2_dev` on the dev domains, `probe2_test` on the test
+domains, 240 rows each). It is much harder than v1's 24 templates: the production route abstains
+on 61.2% / 66.7% (v1: 83.3% / 88.1%), the frozen router alone on 33.8% / 33.3%.
+
+`abstain_head.py` trains a logistic head over the route's signals (`glev-student` example
+`abstain_features`: the frozen router's confidence and margin, the student's top probability and
+margin, the embedding's best card cosine, its gap and the none card's margin, the rule's cue
+score, whether the chosen card's required parameters can be filled from the question, length) on
+rows neither model saw (held-out style, path/reach and out-of-scope templates, all twin pairs),
+and replaces the none card with it (rule and per-graph threshold kept). The slot features get
+weights near zero. At the same in-scope cost it is no better than moving the none card's margin:
+
+| policy | in-scope abstained, dev / test | probe2_dev | probe2_test | probe_test |
+| --- | --: | --: | --: | --: |
+| v6 (margin 0.1) | 5.5 / 5.6 | 61.2 | 66.7 | 88.1 |
+| v6, margin 0.05 | 6.4 / 5.9 | 66.2 | 73.8 | 90.5 |
+| v6, margin 0 | 7.2 / 6.6 | 70.4 | 77.5 | 90.5 |
+| v6, margin −0.05 | 8.5 / 7.9 | 74.2 | 83.3 | 94.0 |
+| head, p > 0.97 (chosen on dev) | 5.3 / 5.9 | 63.8 | 71.2 | 89.3 |
+| head, p > 0.95 | 5.7 / 7.2 | 69.2 | 80.4 | 89.3 |
+| head, p > 0.9 | 9.1 / 10.3 | 76.7 | 89.2 | 90.5 |
+
+(In-scope abstention includes the per-graph threshold, which is most of the 5.5%.) Every signal
+comes from bag-of-words models, so they share one trade-off curve; a better curve needs a new
+signal that reads word order (a contextual encoder), not another combination of these.
