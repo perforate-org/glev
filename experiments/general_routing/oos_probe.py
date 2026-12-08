@@ -11,6 +11,14 @@ blind dev domains, even templates) or `probe_test` (test domains, odd templates)
 pooled slices are unchanged and the uncalibrated threshold applies.
 
     python3 experiments/general_routing/oos_probe.py --out crates/glev-eval/suites/oos-probe-v1.jsonl
+
+Version 2 (`--version v2`, `suites/oos-probe-v2.jsonl`, splits `probe2_dev` / `probe2_test`): 120
+templates (`oos_probe_v2_templates.json`, 60 English and their 60 Japanese counterparts) from an
+LLM writer shown only the six operation descriptions and the cue list to avoid, never any training
+template. Template i of both languages goes to the same split (even: dev domains, odd: test
+domains), so a translation never crosses from dev to test. One filling per template and domain.
+
+    python3 experiments/general_routing/oos_probe.py --version v2 --out crates/glev-eval/suites/oos-probe-v2.jsonl
 """
 
 from __future__ import annotations
@@ -51,6 +59,33 @@ TEMPLATES: tuple[tuple[str, str], ...] = (
 FILLS_PER_TEMPLATE = 2
 
 
+V2_TEMPLATES = Path(__file__).with_name("oos_probe_v2_templates.json")
+
+
+def templates_v2() -> list[tuple[int, str, str]]:
+    """(pair index, language, template) of version 2."""
+    data = json.loads(V2_TEMPLATES.read_text(encoding="utf-8"))
+    return [(index, lang, text) for lang in ("en", "ja") for index, text in enumerate(data[lang])]
+
+
+def generate_v2(seed: int) -> list[dict]:
+    rows = []
+    for domain in DOMAINS:
+        dev = domain.name in DEV_DOMAINS
+        rng = random.Random(f"{seed}:{domain.name}:oos-probe-v2")
+        context = _context(domain, random.Random(f"7:{domain.name}:blind"))
+        for index, lang, template in templates_v2():
+            if index % 2 != (0 if dev else 1):
+                continue
+            rows.append({
+                "suite": "blind", "split": "probe2_dev" if dev else "probe2_test",
+                "domain": domain.name, "context": context,
+                "question": template.format(**_fill(domain, rng)), "lang": lang,
+                "expected_op": "none-of-these", "oos": True, "template": f"probe2/{lang}/{index}",
+            })
+    return rows
+
+
 def generate(seed: int) -> list[dict]:
     rows = []
     for domain in DOMAINS:
@@ -78,9 +113,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--seed", type=int, default=11)
+    parser.add_argument("--version", choices=("v1", "v2"), default="v1")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    rows = generate(args.seed)
+    rows = generate(args.seed) if args.version == "v1" else generate_v2(args.seed)
     with args.out.open("w", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")

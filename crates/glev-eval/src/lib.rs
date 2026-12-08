@@ -70,13 +70,15 @@ impl Case {
 
 /// The fixture of the frozen router (`glev-general-router/tests/fixtures/cases.jsonl`), the
 /// blind suite (`suites/blind-v1.jsonl`, built by `experiments/general_routing/blind_eval.py`) and
-/// its out-of-scope probe without the rule's cue words (`suites/oos-probe-v1.jsonl`, splits
-/// `probe_dev` and `probe_test`, built by `experiments/general_routing/oos_probe.py`).
+/// its out-of-scope probes without the rule's cue words (`suites/oos-probe-v1.jsonl`, splits
+/// `probe_dev` and `probe_test`, and `suites/oos-probe-v2.jsonl`, splits `probe2_dev` and
+/// `probe2_test`, built by `experiments/general_routing/oos_probe.py`).
 pub fn default_cases() -> Result<Vec<Case>, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut cases = load_cases(&root.join("../glev-general-router/tests/fixtures/cases.jsonl"))?;
     cases.extend(load_cases(&root.join("suites/blind-v1.jsonl"))?);
     cases.extend(load_cases(&root.join("suites/oos-probe-v1.jsonl"))?);
+    cases.extend(load_cases(&root.join("suites/oos-probe-v2.jsonl"))?);
     Ok(cases)
 }
 
