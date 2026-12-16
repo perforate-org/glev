@@ -16,7 +16,7 @@ default = []
 c-kernel = ["glev-kernels-simd/c-kernel", "dep:glev-kernels-c"]
 # The embedding benches tokenize on wasm, so canbench builds carry the tokenizer and the
 # deterministic getrandom backend it needs there.
-canbench = ["dep:canbench-rs", "tokenizer", "dep:getrandom"]
+canbench = ["dep:canbench-rs", "tokenizer", "dep:getrandom", "dep:ic-cdk", "dep:candid"]
 # Text entry point for the embedding model: the stock Hugging Face tokenizer. On wasm32 the final
 # canister must provide the deterministic getrandom backend (see tokenizer-probe).
 tokenizer = ["dep:tokenizers"]
@@ -32,9 +32,10 @@ serde_json.workspace = true
 canbench-rs = { workspace = true, optional = true }
 getrandom = { version = "0.3", optional = true }
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"], optional = true }
-# canbench's benchmark attribute expands to an ic_cdk entry point plus Candid args.
-ic-cdk.workspace = true
-candid.workspace = true
+# canbench's benchmark attribute expands to an ic_cdk entry point plus Candid args, so only the
+# canbench build needs them; native hosts (Oleaph) link the runtime without any IC crate.
+ic-cdk = { workspace = true, optional = true }
+candid = { workspace = true, optional = true }
 
 [dev-dependencies]
 sha2.workspace = true
