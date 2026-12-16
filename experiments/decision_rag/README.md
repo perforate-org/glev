@@ -54,6 +54,27 @@ requests, so they show the real cost). Metrics: Hit@1, page Hit@1, R@10 and nDCG
 graded judgements, judge requests, input tokens and seconds per query, and paired bootstrap 95%
 intervals against `--versus` (RRF by default).
 
+## E1: the tree's width and its descriptions (Oleaph)
+
+The first runs kept 8 of 800 clusters (1%); the paper keeps about 15% and loses accuracy below 5%,
+and our cluster descriptions were bare titles where the paper's are titles and first sentences.
+E1 asks whether the tree beats judge-flat once those match, across widths × descriptions:
+
+```sh
+python3 experiments/decision_rag/hierarchy.py --emb $D/emb/miracl-ja-pages --clusters 800 \
+  --describe lead --name clusters-lead           # titles stay in clusters.*
+for name in clusters clusters-lead; do for w in 0.01 0.05 0.15 0.30; do
+  python3 experiments/decision_rag/run.py ... --clusters-name $name --keep-fraction $w \
+    --cluster-shortlist 300 --strategies rrf,judge-flat,judge-tree,judge-tree+rrf \
+    --versus judge-flat --out $D/e1-$name-$w.jsonl
+done; done
+```
+
+`--keep-fraction` keeps that share of all clusters; `--cluster-shortlist` is how many clusters
+(dense top) the judge reads, at least the kept count. The tree passes if it beats judge-flat by
+the paired bootstrap with at most 10 judge requests per query. A small trial (`--queries 30`)
+on the Mac comes first, the full runs on a rented GPU after.
+
 ## Other datasets
 
 MIRACL in another language: the same commands with `--lang fr` and the `miracl-fr` subset.

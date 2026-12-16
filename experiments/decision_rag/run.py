@@ -47,6 +47,10 @@ FINAL_TOP = 20
 PASSAGE_CHARS = 160
 
 CLUSTER_Q = "Is the answer to the user's question likely in a page on the topics of candidate [{n}]?"
+CLUSTER_HEADINGS = {
+    "titles": "Candidates (each is a group of pages, listed by title)",
+    "lead": "Candidates (each is a group of pages, one per line: title, then how the page opens)",
+}
 PAGE_Q = "Is page [{n}] likely to contain the answer to the user's question?"
 PASSAGE_Q = "Does passage [{n}] contain information that answers the user's question?"
 FINAL_Q = "Which passage best answers the user's question?"
@@ -125,7 +129,7 @@ def chunks(items: list, size: int) -> list[list]:
 
 
 class Corpus:
-    def __init__(self, data: Path, emb: Path, passage_chars: int = PASSAGE_CHARS) -> None:
+    def __init__(self, data: Path, emb: Path, passage_chars: int = PASSAGE_CHARS, clusters: str = "clusters") -> None:
         self.passage_chars = passage_chars
         # 1.4M passages: keep ids and byte offsets, read a passage's text only when the judge needs it.
         self.corpus = (data / "corpus.jsonl").open("rb")
@@ -144,10 +148,10 @@ class Corpus:
         for p, page in enumerate(self.pages):
             self.page_of[page["start"] : page["end"]] = p
         self.page_index = {page["page"]: p for p, page in enumerate(self.pages)}
-        self.clusters = [json.loads(line) for line in (emb / "clusters.jsonl").open(encoding="utf-8")]
+        self.clusters = [json.loads(line) for line in (emb / f"{clusters}.jsonl").open(encoding="utf-8")]
         self.passage_vectors = np.load(emb / "passages.npy", mmap_mode="r")  # float16, read in blocks
         self.page_vectors = np.load(emb / "pages.npy").astype(np.float32)
-        self.centroids = np.load(emb / "clusters.npy").astype(np.float32)
+        self.centroids = np.load(emb / f"{clusters}.npy").astype(np.float32)
         queries = [json.loads(line) for line in (emb / "queries.jsonl").open(encoding="utf-8")]
         self.query_vectors = np.load(emb / "queries.npy").astype(np.float32)
         self.query_row = {q["_id"]: i for i, q in enumerate(queries)}
@@ -204,6 +208,12 @@ class Strategies:
         self.args = args
         self._dense: dict[str, list[int]] = {}
         self.page_level = args.level == "page"
+        # The width of the first level: a share of all clusters (the paper keeps ~15%) or a count.
+        total = len(corpus.clusters)
+        self.keep_clusters = (
+            max(1, math.ceil(args.keep_fraction * total)) if args.keep_fraction is not None else args.keep_clusters
+        )
+        self.cluster_shortlist = min(total, max(args.cluster_shortlist or args.prefilter, self.keep_clusters))
         self.gold_pages: set[int] = set()
         self.trace: dict[str, bool] = {}
 
@@ -283,7 +293,7 @@ class Strategies:
 
     def dense_tree(self, qid: str) -> list[int]:
         _, q = self._query(qid)
-        clusters = top(self.c.centroids @ q, self.args.keep_clusters)
+        clusters = top(self.c.centroids @ q, self.keep_clusters)
         pages = self._cluster_pages(clusters)
         self.trace = {"in_clusters": bool(self.gold_pages & set(pages))}
         pages = [pages[i] for i in top(self.c.page_vectors[pages] @ q, self.args.keep_pages)]
@@ -316,13 +326,13 @@ class Strategies:
     def _walk(self, qid: str, extra: list[int]) -> list[int]:
         query, q = self._query(qid)
         # Level 1: clusters.
-        shortlist = top(self.c.centroids @ q, self.args.prefilter)
+        shortlist = top(self.c.centroids @ q, self.cluster_shortlist)
         self.trace = {"in_cluster_shortlist": bool(self.gold_pages & set(self._cluster_pages(shortlist)))}
         probs = []
         for group in chunks(shortlist, self.args.per_request):
-            probs += self.judge.score(query, "Candidates (each is a group of pages, listed by title)",
+            probs += self.judge.score(query, CLUSTER_HEADINGS[self.c.clusters[0].get("describe", "titles")],
                                       [self.c.clusters[c]["text"] for c in group], CLUSTER_Q)
-        clusters = [shortlist[i] for i in sorted(range(len(shortlist)), key=lambda i: -probs[i])[: self.args.keep_clusters]]
+        clusters = [shortlist[i] for i in sorted(range(len(shortlist)), key=lambda i: -probs[i])[: self.keep_clusters]]
         # Level 2: pages of the kept clusters.
         pages = self._cluster_pages(clusters)
         self.trace["in_clusters"] = bool(self.gold_pages & set(pages))
@@ -403,6 +413,11 @@ def main() -> None:
     parser.add_argument("--per-request", type=int, default=50)
     parser.add_argument("--per-request-passages", type=int, default=25)
     parser.add_argument("--keep-clusters", type=int, default=8)
+    parser.add_argument("--keep-fraction", type=float, default=None,
+                        help="keep this share of all clusters instead of --keep-clusters (0.15 = 15%%, the paper's width)")
+    parser.add_argument("--cluster-shortlist", type=int, default=None,
+                        help="clusters the judge reads (dense top); default --prefilter, raised to the kept count")
+    parser.add_argument("--clusters-name", default="clusters", help="hierarchy.py --name to read")
     parser.add_argument("--keep-pages", type=int, default=10)
     parser.add_argument("--passages-top", type=int, default=12)
     parser.add_argument("--passages-rest", type=int, default=4)
@@ -417,7 +432,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("rows.jsonl"))
     args = parser.parse_args()
 
-    corpus = Corpus(args.data, args.emb, args.passage_chars)
+    corpus = Corpus(args.data, args.emb, args.passage_chars, args.clusters_name)
     qrels = load_qrels(args.data / "qrels" / "test.tsv")
     judged = sorted(q for q, rel in qrels.items() if any(g > 0 for g in rel.values()) and q in corpus.query_row)
     random.Random(args.seed).shuffle(judged)
