@@ -75,6 +75,10 @@ done; done
 the paired bootstrap with at most 10 judge requests per query. A small trial (`--queries 30`)
 on the Mac comes first, the full runs on a rented GPU after.
 
+Result (`results-2026-12-17-e1.md`): no width or description passes. Width helps the tree
+(titles 0.309 → 0.537 nDCG@10 from 1% to 30%) but it stays well below judge-flat (0.725);
+judge-tree+rrf comes within 0.02–0.035 without ever beating it, at about 4× the requests.
+
 ## Other datasets
 
 MIRACL in another language: the same commands with `--lang fr` and the `miracl-fr` subset.
