@@ -122,3 +122,33 @@ fn invalid_context_is_rejected() {
     };
     assert!(context.validate().is_err());
 }
+
+#[test]
+fn a_store_with_no_graph_schema_routes_on_its_operations() {
+    let context = RoutingContext {
+        schema_version: 1,
+        graph: glev_general_router::GraphSchema::default(),
+        operations: vec![
+            OperationCard {
+                id: "shop/stamina-left".to_owned(),
+                description: "How much stamina a player has left.".to_owned(),
+                parameters: vec![glev_general_router::ParameterSpec {
+                    name: "player".to_owned(),
+                    parameter_type: "string".to_owned(),
+                    required: true,
+                }],
+                result: vec!["stamina".to_owned()],
+            },
+            OperationCard {
+                id: "shop/best-players".to_owned(),
+                description: "The players with the highest scores.".to_owned(),
+                parameters: vec![],
+                result: vec!["name".to_owned(), "score".to_owned()],
+            },
+        ],
+        abstain_option: "none-of-these".to_owned(),
+    };
+    context.validate().expect("no labels is a valid context");
+    let (ranked, _) = Router::new(artifact()).predict("Who are the best players?", &context);
+    assert_eq!(ranked.len(), 2);
+}

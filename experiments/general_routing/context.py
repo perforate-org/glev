@@ -100,9 +100,9 @@ class GraphSchema:
     edges: tuple[EdgeSpec, ...] = ()
 
     def __post_init__(self) -> None:
+        # A store with no graph schema (a key-value namespace whose procedures are the
+        # operations) routes with no labels.
         names = [label.name for label in self.labels]
-        if not names:
-            raise ContextError("a graph schema needs at least one label")
         if len(names) != len(set(names)):
             raise ContextError("duplicate label names")
         known = set(names)
