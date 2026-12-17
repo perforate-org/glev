@@ -52,7 +52,10 @@ pub struct EdgeSpec {
     pub to_label: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The graph the operations act on. A store with no graph schema, such as a key-value
+/// namespace whose procedures are the operations, routes with no labels: the schema only adds
+/// the overlap between the question and its names to the features.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphSchema {
     pub labels: Vec<LabelSpec>,
     #[serde(default)]
@@ -94,9 +97,6 @@ impl RoutingContext {
         }
         if self.operations.is_empty() {
             return Err(ContextError("needs at least one operation".to_owned()));
-        }
-        if self.graph.labels.is_empty() {
-            return Err(ContextError("needs at least one label".to_owned()));
         }
         let mut operation_ids = std::collections::HashSet::new();
         for operation in &self.operations {
