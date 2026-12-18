@@ -792,6 +792,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "glev-judge"
+version = "0.1.0"
+dependencies = [
+ "glev-decide",
+ "serde_json",
+]
+
+[[package]]
 name = "glev-kernels-c"
 version = "0.1.0"
 

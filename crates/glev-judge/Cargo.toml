@@ -1,0 +1,13 @@
+[package]
+name = "glev-judge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DecisionRAG's judge-flat without I/O: the requests a decision model is asked to order a search's best passages, and the order its answers give"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+glev-decide = { path = "../glev-decide" }
+serde_json.workspace = true
