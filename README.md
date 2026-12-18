@@ -15,6 +15,7 @@ revision.
 | --- | --- |
 | `crates/glev-infer` | model runtime library (`Pack`, `Model`, encoder forward, INT8 quantization) |
 | `crates/glev-embed` | static word embeddings (WordPiece tokenizer, INT8 table) used as the hybrid route's tie-breaker |
+| `crates/glev-judge` | DecisionRAG's `judge-flat` without I/O: the `noul` and `choice` requests that order a search's best passages, and llama.cpp's `/v1/systemone` body for them |
 | `kernels/` | INT8 SIMD kernel workspace (`glev-kernels-c`, `glev-kernels-pack`, `glev-kernels-simd`) |
 | `tools/` | pack export tooling |
 | `experiments/` | training, distillation and evaluation scripts |
