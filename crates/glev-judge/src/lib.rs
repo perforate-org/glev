@@ -103,6 +103,54 @@ pub struct Judged {
     pub score: u32,
 }
 
+/// How much of a [`blended`] score the search's order gives, in quarters: the rest is the judge's.
+pub const SEARCH_QUARTERS: u64 = 1;
+
+/// `judged`, the order the judge put `given` passages in, blended with the order the search
+/// gave them in, best first.
+///
+/// The judge alone orders a question's passages about as well whatever search found them, so it
+/// lifts a weak search and pulls a strong one down: on MIRACL-ja's 200 questions of E1, BGE-M3
+/// dense fell from 0.762 to 0.729 nDCG@10 once judged. A passage here scores a quarter of how
+/// high the search ranked it (1 for the first, falling evenly to 0) and three quarters of half
+/// its judged score (which runs to 2), so where the judge is unsure the search decides. That
+/// gave 0.796 for BGE-M3 and 0.765 for Oleaph's own search (0.623 alone, 0.727 judged); picking
+/// the share on one half of the questions and testing on the other kept it near a quarter for
+/// both.
+///
+/// Scores are [`Judged`] scores, 1 being 2^24; passages scored alike keep the search's order.
+#[must_use]
+pub fn blended(judged: &[Judged], given: usize) -> Vec<Judged> {
+    let unit = u64::from(UNIT as u32);
+    let Some(given_count) = u64::try_from(given).ok().filter(|&count| count > 0) else {
+        return Vec::new();
+    };
+    let mut scored: Vec<Judged> = judged
+        .iter()
+        .filter(|judged| judged.place < given)
+        .map(|judged| {
+            let place = u64::try_from(judged.place).unwrap_or(given_count);
+            let below = given_count.saturating_sub(place);
+            let searched = unit.saturating_mul(below) / given_count;
+            let read = u64::from(judged.score) / 2;
+            let score = (SEARCH_QUARTERS.saturating_mul(searched)
+                + (4 - SEARCH_QUARTERS).saturating_mul(read))
+                / 4;
+            Judged {
+                place: judged.place,
+                score: u32::try_from(score).unwrap_or(u32::MAX),
+            }
+        })
+        .collect();
+    scored.sort_by(|left, right| {
+        right
+            .score
+            .cmp(&left.score)
+            .then(left.place.cmp(&right.place))
+    });
+    scored
+}
+
 /// Judging a question's passages, before the judge has read them.
 #[derive(Debug, Clone, Copy)]
 pub struct Flat<'q, 'p> {
