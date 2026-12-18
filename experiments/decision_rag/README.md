@@ -79,6 +79,24 @@ Result (`results-2026-12-17-e1.md`): no width or description passes. Width helps
 (titles 0.309 → 0.537 nDCG@10 from 1% to 30%) but it stays well below judge-flat (0.725);
 judge-tree+rrf comes within 0.02–0.035 without ever beating it, at about 4× the requests.
 
+## Parity with Oleaph's judge
+
+Oleaph runs judge-flat in Rust (`oleaph-judge`). `export_flat.py` writes, for run.py's sampled
+questions, the exact candidates judge-flat reads (the RRF top 50 with titles and whole texts)
+and the relevant grades, one question per line; Oleaph's `parity` example judges them and
+prints nDCG@10 before and after:
+
+```sh
+python3 experiments/decision_rag/export_flat.py --data $D/data/miracl-ja-pages \
+  --emb $D/emb/miracl-ja-pages --bm25 "$D/bm25/miracl-ja-pages.concorde_words_rank-bm25(k1=1.2,b=0.75).trec" \
+  --out $D/parity/miracl-ja-200.jsonl
+# in an oleaph checkout:
+cargo run --release -p oleaph-judge --example parity -- 127.0.0.1:8080 clef $D/parity/miracl-ja-200.jsonl
+```
+
+Result (`results-2026-12-18-parity.md`): 0.725 on MIRACL-ja's 200 questions, as run.py, once
+Oleaph writes the questions in their numeric order (Clef's answers move with that order).
+
 ## Other datasets
 
 MIRACL in another language: the same commands with `--lang fr` and the `miracl-fr` subset.
