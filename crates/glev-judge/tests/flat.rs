@@ -2,7 +2,7 @@
 
 use glev_decide::{DecideError, ModelVersion, Request, Response};
 use glev_judge::systemone::{answer, body};
-use glev_judge::{CANDIDATES, FINAL, Flat, Judged, PER_REQUEST, Passage, READ_CHARS};
+use glev_judge::{CANDIDATES, FINAL, Flat, Judged, PER_REQUEST, Passage, READ_CHARS, blended};
 use serde_json::{Value, json};
 
 /// How a fake model answers a request's body, as the endpoint would.
@@ -270,4 +270,25 @@ fn answers_to_fewer_requests_than_asked_fail() {
     let texts = texts(&[0.1; 30]);
     let passages: Vec<Passage<'_>> = texts.iter().map(|text| Passage::new(None, text)).collect();
     assert!(Flat::new("tea?", &passages).read(&[]).is_err());
+}
+
+#[test]
+fn a_blend_keeps_the_search_where_the_judge_is_unsure() {
+    let (judged, _) = judge(&texts(&[0.2, 0.9, 0.3]), &reading("#0.3"));
+    let judged = judged.unwrap();
+    let mixed = blended(&judged, 3);
+    // The judge's favourite (the search's last) stays first; of the two it
+    // scored alike, the search's first comes first.
+    assert_eq!(places(&judged), [2, 1, 0]);
+    assert_eq!(places(&mixed), [2, 0, 1]);
+    // A quarter of the search's 1, 2/3 and 1/3, three quarters of half
+    // the judged score.
+    let scores: Vec<u32> = mixed.iter().map(|judged| judged.score).collect();
+    assert_eq!(scores, [13_351_867, 10_800_332, 9_402_231]);
+    assert!(blended(&judged, 0).is_empty(), "nothing given");
+    assert_eq!(
+        places(&blended(&judged, 2)),
+        [0, 1],
+        "a place past those given is left out"
+    );
 }
