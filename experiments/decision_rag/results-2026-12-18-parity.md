@@ -1,7 +1,7 @@
 # Parity: Oleaph's judge against run.py's judge-flat (2026-12-18)
 
 Oleaph's judge (`oleaph-judge`, oleaph PR #329) is run.py's `judge-flat` written in Rust for an
-OleaphDB node: the same prompts, 25 passages per request, passages cut to 160 characters after
+Oleaph DB node: the same prompts, 25 passages per request, passages cut to 160 characters after
 `(title) `, and a final `choice` over the best 20. Does it order the same candidates as run.py
 does, given the same judge?
 
