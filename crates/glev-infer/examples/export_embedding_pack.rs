@@ -1,4 +1,5 @@
-//! Export a Hugging Face ModernBERT embedding model (bekko-embedding-v1) to a glev weight pack.
+//! Export a Hugging Face ModernBERT embedding model (bekko-embedding-v1) or cross-encoder
+//! (hs-rerank-1) to a glev weight pack.
 //!
 //! ```text
 //! cargo run --release -p glev-infer --example export_embedding_pack -- \
@@ -16,8 +17,9 @@
 //! little-endian `f32`, as `experiments/decision_rag/late-v1/` holds them.
 //!
 //! `MODEL_DIR` holds `config.json` and `model.safetensors` (BF16, F16 or F32; tensor names with or
-//! without the `model.` prefix). Only the encoder is exported: token table, embedding norm, the
-//! layers and the final norm. Projections are per-row symmetric INT8 by default; norms stay F32.
+//! without the `model.` prefix). The encoder is exported: token table, embedding norm, the layers and
+//! the final norm; and of a model with a classifier, which makes a ranking pack
+//! (`glev_infer::ranking`), its head in F32. Projections are per-row symmetric INT8 by default; norms stay F32.
 //! The token table defaults to per-row INT8; `int4` packs two signed nibbles per byte. A
 //! `OUT.manifest.json` beside the pack records the config, per-tensor sizes and the sha256.
 
@@ -214,8 +216,14 @@ fn config_from_hf(hf: &Value) -> Result<Value, String> {
                 .collect()
         }
     };
-    let theta = |key: &str, fallback: f64| hf[key].as_f64().unwrap_or(fallback);
-    let global = theta("global_rope_theta", 160_000.0);
+    // Transformers 5 writes the thetas under `rope_parameters`, by layer type.
+    let theta = |key: &str, layers: &str, fallback: f64| {
+        hf["rope_parameters"][layers]["rope_theta"]
+            .as_f64()
+            .or_else(|| hf[key].as_f64())
+            .unwrap_or(fallback)
+    };
+    let global = theta("global_rope_theta", "full_attention", 160_000.0);
     Ok(json!({
         "kind": "embedding",
         "hidden": hidden,
@@ -226,7 +234,7 @@ fn config_from_hf(hf: &Value) -> Result<Value, String> {
         "layer_types": layer_types,
         "norm_eps": hf["norm_eps"].as_f64().unwrap_or(1e-5),
         "global_rope_theta": global,
-        "local_rope_theta": theta("local_rope_theta", global),
+        "local_rope_theta": theta("local_rope_theta", "sliding_attention", global),
         // Transformers' ModernBERT SDPA mask: |q - k| <= local_attention // 2.
         "sliding_window": hf["local_attention"].as_u64().unwrap_or(128) / 2,
         "activation": hf["hidden_activation"].as_str().unwrap_or("gelu"),
@@ -300,12 +308,15 @@ fn run() -> Result<(), String> {
             ));
         }
     }
+    if tensors.contains_key("classifier.weight") {
+        add_head(&hf, &mut tensors, &mut config, &mut packed)?;
+    }
     if let Some(dir) = &late_dir {
         add_late(dir, &mut config, &mut packed)?;
     }
     let leftover: Vec<&String> = tensors.keys().collect();
     if !leftover.is_empty() {
-        return Err(format!("unexported tensors (a head?): {leftover:?}"));
+        return Err(format!("unexported tensors: {leftover:?}"));
     }
     let sizes: BTreeMap<String, Value> = packed
         .iter()
@@ -374,6 +385,34 @@ fn read_f32(path: &Path, len: usize) -> Result<Vec<f32>, String> {
         .iter()
         .map(|c| f32::from_le_bytes(*c))
         .collect())
+}
+
+/// Makes the pack a ranking one: moves the classifier's tensors into it, and adds to the config
+/// what the head needs.
+fn add_head(
+    hf: &Value,
+    tensors: &mut Tensors,
+    config: &mut Value,
+    packed: &mut Vec<(String, Tensor)>,
+) -> Result<(), String> {
+    if hf["classifier_bias"].as_bool() == Some(true) {
+        return Err("classifier_bias = true is not supported".into());
+    }
+    config["kind"] = json!("ranking");
+    config["pooling"] = json!(hf["classifier_pooling"].as_str().unwrap_or("cls"));
+    config["head_activation"] = json!(hf["classifier_activation"].as_str().unwrap_or("gelu"));
+    for name in [
+        "head.dense.weight",
+        "head.norm.weight",
+        "classifier.weight",
+        "classifier.bias",
+    ] {
+        let (shape, values) = tensors
+            .remove(name)
+            .ok_or_else(|| format!("model has no {name}"))?;
+        packed.push((name.to_string(), f32_tensor(shape, &values)));
+    }
+    Ok(())
 }
 
 /// Adds the late-interaction tensors and the config's `late_interaction` entry.

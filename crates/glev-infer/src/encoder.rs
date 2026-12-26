@@ -10,7 +10,7 @@
 use crate::kernels::axpy;
 #[cfg(any(test, not(target_arch = "aarch64")))]
 use crate::kernels::dot_f32;
-use crate::kernels::{gelu, gelu_erf, gemv_f32_blocked, layer_norm, quantize_row};
+use crate::kernels::{gelu, gelu_erf, gelu_tanh, gemv_f32_blocked, layer_norm, quantize_row};
 use crate::tiled_gemv::PackedDense;
 
 /// Tokens per projection tile (the packed GEMV kernel's batch).
@@ -19,16 +19,20 @@ const TILE: usize = 4;
 /// The GLU activation applied to the first half of `Wi`'s output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {
-    /// tanh approximation (the routing model's validated path).
+    /// tanh approximation with libm's tanh (the routing model's validated path).
+    GeluLibmTanh,
+    /// tanh approximation (`ACT2FN["gelu_pytorch_tanh"]`).
     GeluTanh,
     /// Exact erf GELU (`ACT2FN["gelu"]`, what Hugging Face ModernBERT uses for `"gelu"`).
     GeluErf,
 }
 
 impl Activation {
-    fn apply(self, value: f32) -> f32 {
+    #[inline(always)]
+    pub(crate) fn apply(self, value: f32) -> f32 {
         match self {
-            Self::GeluTanh => gelu(value),
+            Self::GeluLibmTanh => gelu(value),
+            Self::GeluTanh => gelu_tanh(value),
             Self::GeluErf => gelu_erf(value),
         }
     }
@@ -209,7 +213,7 @@ fn divide(row: &mut [f32], sum: f32) {
 /// [`softmax`] on four rows, bit-identical to calling it on each. Each row's sum still adds its
 /// values in order from zero, but the four sums are interleaved, so they do not wait on each
 /// other's additions.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 #[inline]
 fn softmax4(rows: [&mut [f32]; 4]) {
     let mut rows = rows;
@@ -359,6 +363,12 @@ use {
 /// [`dot_f32`] and [`axpy`].
 #[cfg(target_arch = "aarch64")]
 mod neon_attention {
+    /// Whether the kernels of [`super::attend_query_groups`] take heads of `dim`: of any.
+    #[inline]
+    pub(super) fn serves(_dim: usize) -> bool {
+        true
+    }
+
     use std::arch::aarch64::*;
 
     use crate::kernels::dot_f32;
@@ -712,6 +722,178 @@ mod neon_attention {
     }
 }
 
+/// The kernels of [`attend_query_groups`] with AVX-512, for heads of a multiple of 16 dimensions.
+/// Rust never fuses a multiply and an add, and each keeps the order of [`dot_f32`] and
+/// [`crate::kernels::axpy`], so the results are bit-identical to the canister's.
+#[cfg(target_arch = "x86_64")]
+mod avx512_attention {
+    use std::arch::x86_64::*;
+    use std::array::from_fn;
+
+    use crate::kernels::dot_f32;
+
+    /// Whether the CPU has what the kernels need, and they take heads of `dim`.
+    #[inline]
+    pub(super) fn serves(dim: usize) -> bool {
+        dim.is_multiple_of(16) && std::arch::is_x86_feature_detected!("avx512f")
+    }
+
+    /// `[a, b, c, d]`, each four vectors of four 128-bit lanes, turned so that vector `i` holds
+    /// lane `i` of each.
+    #[inline]
+    #[target_feature(enable = "avx512f")]
+    fn turn_lanes([a, b, c, d]: [__m512; 4]) -> [__m512; 4] {
+        let ab_low = _mm512_shuffle_f32x4::<0b01_00_01_00>(a, b);
+        let ab_high = _mm512_shuffle_f32x4::<0b11_10_11_10>(a, b);
+        let cd_low = _mm512_shuffle_f32x4::<0b01_00_01_00>(c, d);
+        let cd_high = _mm512_shuffle_f32x4::<0b11_10_11_10>(c, d);
+        [
+            _mm512_shuffle_f32x4::<0b10_00_10_00>(ab_low, cd_low),
+            _mm512_shuffle_f32x4::<0b11_01_11_01>(ab_low, cd_low),
+            _mm512_shuffle_f32x4::<0b10_00_10_00>(ab_high, cd_high),
+            _mm512_shuffle_f32x4::<0b11_01_11_01>(ab_high, cd_high),
+        ]
+    }
+
+    /// `[a, b, c, d]` turned within each 128-bit lane: vector `i` holds float `i` of each.
+    #[inline]
+    #[target_feature(enable = "avx512f")]
+    fn turn_floats([a, b, c, d]: [__m512; 4]) -> [__m512; 4] {
+        let ab_low = _mm512_castps_pd(_mm512_unpacklo_ps(a, b));
+        let ab_high = _mm512_castps_pd(_mm512_unpackhi_ps(a, b));
+        let cd_low = _mm512_castps_pd(_mm512_unpacklo_ps(c, d));
+        let cd_high = _mm512_castps_pd(_mm512_unpackhi_ps(c, d));
+        [
+            _mm512_castpd_ps(_mm512_unpacklo_pd(ab_low, cd_low)),
+            _mm512_castpd_ps(_mm512_unpackhi_pd(ab_low, cd_low)),
+            _mm512_castpd_ps(_mm512_unpacklo_pd(ab_high, cd_high)),
+            _mm512_castpd_ps(_mm512_unpackhi_pd(ab_high, cd_high)),
+        ]
+    }
+
+    /// `out[query][key] = dot(queries[query], keys[key]) * scale` for four queries, each with the
+    /// bits of [`dot_f32`]. Four keys go at once: a 128-bit lane holds the four sums of one.
+    ///
+    /// # Safety
+    /// The CPU supports AVX-512F.
+    #[target_feature(enable = "avx512f")]
+    pub(super) unsafe fn scores4(queries: &[f32], keys: &[f32], scale: f32, out: &mut [f32]) {
+        let dim = queries.len() / 4;
+        let count = out.len() / 4;
+        assert!(
+            serves(dim) && keys.len() >= count * dim,
+            "scores4 operands are shorter than the keys"
+        );
+        let grouped = count - count % 4;
+        for key in (0..grouped).step_by(4) {
+            let mut acc = [_mm512_setzero_ps(); 4];
+            for column in (0..dim).step_by(16) {
+                // SAFETY: the keys' rows end inside `keys` (checked above).
+                let rows = from_fn(|row| unsafe {
+                    _mm512_loadu_ps(keys.as_ptr().add((key + row) * dim + column))
+                });
+                for (step, keys) in turn_lanes(rows).into_iter().enumerate() {
+                    for (query, acc) in acc.iter_mut().enumerate() {
+                        // SAFETY: four floats of one of the four rows of `queries`.
+                        let four = unsafe {
+                            _mm_loadu_ps(queries.as_ptr().add(query * dim + column + step * 4))
+                        };
+                        let product = _mm512_mul_ps(_mm512_broadcast_f32x4(four), keys);
+                        *acc = _mm512_add_ps(*acc, product);
+                    }
+                }
+            }
+            let [first, second, third, fourth] = turn_floats(acc);
+            let total = _mm512_add_ps(_mm512_add_ps(first, second), third);
+            let total = _mm512_mul_ps(_mm512_add_ps(total, fourth), _mm512_set1_ps(scale));
+            // A lane has one key's scores for the four queries: turned, one query's for the keys.
+            let turn = _mm512_setr_epi32(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+            let mut scores = [0.0f32; 16];
+            // SAFETY: `scores` is sixteen writable floats.
+            unsafe { _mm512_storeu_ps(scores.as_mut_ptr(), _mm512_permutexvar_ps(turn, total)) };
+            for (query, scores) in scores.as_chunks::<4>().0.iter().enumerate() {
+                out[query * count + key..][..4].copy_from_slice(scores);
+            }
+        }
+        for key in grouped..count {
+            for (query, row) in queries.chunks_exact(dim).enumerate() {
+                out[query * count + key] = dot_f32(row, &keys[key * dim..(key + 1) * dim]) * scale;
+            }
+        }
+    }
+
+    /// For each of four queries, `out[query] = sum of weights[query][key] * values[key]` over the
+    /// keys of its span, added in key order from zero.
+    ///
+    /// # Safety
+    /// The CPU supports AVX-512F.
+    #[target_feature(enable = "avx512f")]
+    pub(super) unsafe fn values4(
+        weights: &[f32],
+        spans: [(usize, usize); 4],
+        values: &[f32],
+        out: &mut [f32],
+    ) {
+        let dim = out.len() / 4;
+        let count = weights.len() / 4;
+        assert!(
+            serves(dim) && values.len() >= count * dim,
+            "values4 operands are shorter than the keys"
+        );
+        let rows = weights.chunks_exact(count).zip(out.chunks_exact_mut(dim));
+        for ((weights, out), (start, end)) in rows.zip(spans) {
+            let weights = &weights[start..end];
+            let values = &values[start * dim..end * dim];
+            let mut column = 0;
+            while column + 64 <= dim {
+                // SAFETY: AVX-512F, and columns inside the rows of `values` and `out`.
+                unsafe { columns::<4>(weights, values, dim, column, out) };
+                column += 64;
+            }
+            while column < dim {
+                // SAFETY: as above; `dim` is a multiple of 16.
+                unsafe { columns::<1>(weights, values, dim, column, out) };
+                column += 16;
+            }
+        }
+    }
+
+    /// `N` vectors of a query's output, from `column` on, kept in registers over all the keys.
+    ///
+    /// # Safety
+    /// The CPU supports AVX-512F, `values` holds a row of `dim` for each weight, and
+    /// `column + 16 * N` is at most `dim`, the length of `out`.
+    #[inline]
+    #[target_feature(enable = "avx512f")]
+    unsafe fn columns<const N: usize>(
+        weights: &[f32],
+        values: &[f32],
+        dim: usize,
+        column: usize,
+        out: &mut [f32],
+    ) {
+        let mut acc = [_mm512_setzero_ps(); N];
+        for (key, weight) in weights.iter().enumerate() {
+            let weight = _mm512_set1_ps(*weight);
+            for (at, acc) in acc.iter_mut().enumerate() {
+                // SAFETY: the caller's bounds.
+                let value =
+                    unsafe { _mm512_loadu_ps(values.as_ptr().add(key * dim + column + at * 16)) };
+                *acc = _mm512_add_ps(*acc, _mm512_mul_ps(weight, value));
+            }
+        }
+        for (at, acc) in acc.into_iter().enumerate() {
+            // SAFETY: the caller's bounds.
+            unsafe { _mm512_storeu_ps(out.as_mut_ptr().add(column + at * 16), acc) };
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+use avx512_attention as group_attention;
+#[cfg(target_arch = "aarch64")]
+use neon_attention as group_attention;
+
 /// The keys query `query` attends to: all of them, or those within the sliding half-window.
 #[inline]
 fn key_range(query: usize, seq: usize, window: Option<usize>) -> (usize, usize) {
@@ -737,9 +919,13 @@ fn attend_head(
     out: &mut [f32],
 ) {
     let seq = q.len() / head_dim;
-    #[cfg(target_arch = "aarch64")]
-    let first = attend_query_groups(q, k, v, head_dim, window, scale, scores, out);
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+    let first = if group_attention::serves(head_dim) {
+        attend_query_groups(q, k, v, head_dim, window, scale, scores, out)
+    } else {
+        0
+    };
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     let first = 0;
     for query in first..seq {
         let (lo, hi) = key_range(query, seq, window);
@@ -763,7 +949,7 @@ fn attend_head(
 /// serves four queries; returns the first query left for the one-at-a-time loop. The four
 /// queries score the union of their key ranges (extra scores are computed and ignored), and each
 /// query's values still add only its own keys, in key order.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 #[allow(clippy::too_many_arguments)]
 fn attend_query_groups(
     q: &[f32],
@@ -785,10 +971,10 @@ fn attend_query_groups(
         let count = hi - lo;
         let scores = &mut scores[..TILE * count];
         let queries = query * head_dim..(query + TILE) * head_dim;
-        // SAFETY: NEON is part of the aarch64 baseline; the slices have the shapes the kernels
-        // check.
+        // SAFETY: `attend_head` checked that the CPU has what the kernels need; the slices have the
+        // shapes they check.
         unsafe {
-            neon_attention::scores4(
+            group_attention::scores4(
                 &q[queries.clone()],
                 &k[lo * head_dim..hi * head_dim],
                 scale,
@@ -805,7 +991,7 @@ fn attend_query_groups(
         softmax4([row(), row(), row(), row()]);
         // SAFETY: as above.
         unsafe {
-            neon_attention::values4(
+            group_attention::values4(
                 scores,
                 spans,
                 &v[lo * head_dim..hi * head_dim],
@@ -1070,14 +1256,14 @@ mod attention_tests {
         }
     }
 
-    /// A whole head (queries grouped four at a time on aarch64) against the canister's per-query
+    /// A whole head (queries grouped four at a time where a kernel takes them) against the canister's per-query
     /// order: `dot_f32` scores, softmax, then `axpy` key by key. Sequence lengths leave every
     /// remainder of the query groups; windows cover global attention, windows narrower than a
     /// group (no key shared by all four queries) and windows clipped at both ends.
     #[test]
     fn attend_head_matches_the_per_query_kernels_bit_for_bit() {
         let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-        for head_dim in [64, 32, 20, 3] {
+        for head_dim in [64, 80, 32, 20, 3] {
             for seq in [1, 2, 4, 5, 7, 8, 13, 40, 130] {
                 for window in [None, Some(0), Some(1), Some(2), Some(3), Some(5), Some(64)] {
                     let seed = (head_dim * 1000 + seq) as u64;

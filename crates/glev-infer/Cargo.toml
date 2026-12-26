@@ -47,3 +47,7 @@ required-features = ["tokenizer"]
 [[example]]
 name = "embed_texts"
 required-features = ["tokenizer"]
+
+[[example]]
+name = "ranking_parity"
+required-features = ["tokenizer"]

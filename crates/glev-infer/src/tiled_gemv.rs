@@ -58,6 +58,12 @@ fn gemv4_host(
             && out.len() >= 4 * rows,
         "gemv4 operands are shorter than rows x cols"
     );
+    #[cfg(target_arch = "x86_64")]
+    if host::x86::has_vnni() {
+        // SAFETY: the CPU supports them (checked above), and the lengths are checked above.
+        unsafe { host::x86::gemv4_vnni(packed, scales, x, x_scales, out, rows, cols) };
+        return;
+    }
     for block in 0..rows / 4 {
         let weights = &packed[block * chunks * 64..(block + 1) * chunks * 64];
         let sums = host::block_sums(weights, x, cols);
@@ -77,10 +83,6 @@ mod host {
     pub(super) fn block_sums(weights: &[i8], x: &[i8], cols: usize) -> [[i32; 4]; 4] {
         #[cfg(target_arch = "x86_64")]
         {
-            if x86::has_vnni() {
-                // SAFETY: the CPU supports them (checked above); `gemv4_host` checked the lengths.
-                return unsafe { x86::block_sums_vnni(weights, x, cols) };
-            }
             if std::arch::is_x86_feature_detected!("avx2") {
                 // SAFETY: the CPU supports AVX2 (checked above); `gemv4_host` checked the lengths.
                 return unsafe { x86::block_sums_avx2(weights, x, cols) };
@@ -190,55 +192,150 @@ mod host {
             sums
         }
 
-        /// Whether the CPU has what [`block_sums_vnni`] needs.
+        /// Whether the CPU has what [`gemv4_vnni`] needs.
         #[inline]
         pub(in super::super) fn has_vnni() -> bool {
             std::arch::is_x86_feature_detected!("avx512f")
                 && std::arch::is_x86_feature_detected!("avx512vnni")
         }
 
-        /// The block sums with `vpdpbusd`: one instruction multiplies a chunk's 4 x 16 weights by
+        /// The whole GEMV with `vpdpbusd`: one instruction multiplies a chunk's 4 x 16 weights by
         /// one token's sixteen activations and adds the products of each row into its four i32
         /// lanes. It takes one side unsigned, so the activations go in as `x + 128`, and 128 times
         /// each row's weights, summed the same way, comes off at the end.
         ///
+        /// Two blocks of rows go at once: the ten sums they keep are as many instructions as the
+        /// CPU can start in the five cycles each takes, where one block's would wait on each other.
+        ///
         /// # Safety
-        /// The CPU supports AVX-512F and AVX-512 VNNI, `weights` holds `cols / 16 * 64` bytes and
-        /// `x` holds `4 * cols` bytes.
+        /// The CPU supports AVX-512F and AVX-512 VNNI, and the slices have the lengths `gemv4_host`
+        /// checks.
         #[target_feature(enable = "avx512f,avx512vnni")]
-        pub(in super::super) unsafe fn block_sums_vnni(
-            weights: &[i8],
+        pub(in super::super) unsafe fn gemv4_vnni(
+            packed: &[i8],
+            scales: &[f32],
             x: &[i8],
+            x_scales: &[f32],
+            out: &mut [f32],
+            rows: usize,
             cols: usize,
-        ) -> [[i32; 4]; 4] {
-            let bias = _mm512_set1_epi8(i8::MIN);
-            let mut acc = [_mm512_setzero_si512(); 4];
-            let mut excess = _mm512_setzero_si512();
-            // SAFETY: every load reads 64 bytes inside `weights` or 16 inside `x` (caller's
-            // lengths).
+        ) {
+            let biased: Vec<u8> = x[..4 * cols]
+                .iter()
+                .map(|x| x.cast_unsigned() ^ 0x80)
+                .collect();
+            let blocks = rows / 4;
+            let to = Output {
+                scales: scales.as_ptr(),
+                x_scales: [x_scales[0], x_scales[1], x_scales[2], x_scales[3]],
+                out: out.as_mut_ptr(),
+                rows,
+            };
+            // SAFETY: blocks below `blocks` lie in `packed`, `scales` and `out` (caller's lengths),
+            // and `biased` holds four rows of `cols`.
             unsafe {
-                for chunk in 0..cols / 16 {
-                    let w = _mm512_loadu_si512(weights.as_ptr().add(chunk * 64).cast());
-                    excess = _mm512_dpbusd_epi32(excess, bias, w);
-                    for (token, acc) in acc.iter_mut().enumerate() {
-                        let xs = _mm_loadu_si128(x.as_ptr().add(token * cols + chunk * 16).cast());
-                        let xs = _mm512_xor_si512(_mm512_broadcast_i32x4(xs), bias);
-                        *acc = _mm512_dpbusd_epi32(*acc, xs, w);
+                for block in (0..blocks - blocks % 2).step_by(2) {
+                    let sums = sums_vnni::<2>(packed.as_ptr(), &biased, block, cols);
+                    for (at, sums) in sums.into_iter().enumerate() {
+                        to.write(block + at, sums);
+                    }
+                }
+                if !blocks.is_multiple_of(2) {
+                    let [sums] = sums_vnni::<1>(packed.as_ptr(), &biased, blocks - 1, cols);
+                    to.write(blocks - 1, sums);
+                }
+            }
+        }
+
+        /// The dot products of `N` blocks from `block` on: of each, four vectors, one for each
+        /// token, whose four 128-bit lanes each hold a row's sum in four parts.
+        ///
+        /// # Safety
+        /// The CPU supports AVX-512F and AVX-512 VNNI, the blocks lie in `packed`, and `biased`
+        /// holds `4 * cols` bytes.
+        #[inline]
+        #[target_feature(enable = "avx512f,avx512vnni")]
+        unsafe fn sums_vnni<const N: usize>(
+            packed: *const i8,
+            biased: &[u8],
+            block: usize,
+            cols: usize,
+        ) -> [[__m512i; 4]; N] {
+            let bias = _mm512_set1_epi8(i8::MIN);
+            let mut acc = [[_mm512_setzero_si512(); 4]; N];
+            let mut excess = [_mm512_setzero_si512(); N];
+            let chunks = cols / 16;
+            // SAFETY: every load reads 64 bytes of one of the blocks or 16 of `biased`.
+            unsafe {
+                for chunk in 0..chunks {
+                    let weights: [__m512i; N] = std::array::from_fn(|at| {
+                        let start = ((block + at) * chunks + chunk) * 64;
+                        _mm512_loadu_si512(packed.add(start).cast())
+                    });
+                    for (excess, weights) in excess.iter_mut().zip(weights) {
+                        *excess = _mm512_dpbusd_epi32(*excess, bias, weights);
+                    }
+                    for token in 0..4 {
+                        let x = biased.as_ptr().add(token * cols + chunk * 16);
+                        let x = _mm512_broadcast_i32x4(_mm_loadu_si128(x.cast()));
+                        for (acc, weights) in acc.iter_mut().zip(weights) {
+                            acc[token] = _mm512_dpbusd_epi32(acc[token], x, weights);
+                        }
                     }
                 }
             }
-            let mut sums = [[0i32; 4]; 4];
-            for (sums, acc) in sums.iter_mut().zip(acc) {
-                let mut lanes = [0i32; 16];
-                // SAFETY: `lanes` is 64 writable bytes.
-                unsafe {
-                    _mm512_storeu_si512(lanes.as_mut_ptr().cast(), _mm512_sub_epi32(acc, excess));
-                }
-                for (total, row) in sums.iter_mut().zip(lanes.as_chunks::<4>().0) {
-                    *total = row.iter().sum();
+            for (acc, excess) in acc.iter_mut().zip(excess) {
+                for acc in acc {
+                    *acc = _mm512_sub_epi32(*acc, excess);
                 }
             }
-            sums
+            acc
+        }
+
+        /// Where [`gemv4_vnni`] writes, and what it scales by.
+        struct Output {
+            scales: *const f32,
+            x_scales: [f32; 4],
+            out: *mut f32,
+            rows: usize,
+        }
+
+        impl Output {
+            /// Writes the four tokens' outputs for the rows of `block`, from its [`sums_vnni`].
+            ///
+            /// # Safety
+            /// The CPU supports AVX-512F, `scales` holds `rows` floats and `out` four times as
+            /// many, and the block's rows are below `rows`.
+            #[inline]
+            #[target_feature(enable = "avx512f")]
+            unsafe fn write(&self, block: usize, sums: [__m512i; 4]) {
+                // Adds the parts, so that each lane, a row's, has the sums of its four tokens.
+                let [a, b, c, d] = sums;
+                let add = |a, b| {
+                    let low = _mm512_unpacklo_epi32(a, b);
+                    _mm512_add_epi32(low, _mm512_unpackhi_epi32(a, b))
+                };
+                let (ab, cd) = (add(a, b), add(c, d));
+                let by_row =
+                    _mm512_add_epi32(_mm512_unpacklo_epi64(ab, cd), _mm512_unpackhi_epi64(ab, cd));
+                // Then a lane is a token's, with its four rows.
+                let turn = _mm512_setr_epi32(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+                let by_token = _mm512_cvtepi32_ps(_mm512_permutexvar_epi32(turn, by_row));
+                let row = block * 4;
+                // SAFETY: the block's four rows are inside `scales` and each quarter of `out`.
+                unsafe {
+                    let scales = _mm512_broadcast_f32x4(_mm_loadu_ps(self.scales.add(row)));
+                    let x_scales = _mm512_castps128_ps512(_mm_loadu_ps(self.x_scales.as_ptr()));
+                    let spread = _mm512_setr_epi32(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3);
+                    let x_scales = _mm512_permutexvar_ps(spread, x_scales);
+                    let scaled = _mm512_mul_ps(_mm512_mul_ps(by_token, scales), x_scales);
+                    let to = |token: usize| self.out.add(token * self.rows + row);
+                    _mm_storeu_ps(to(0), _mm512_extractf32x4_ps::<0>(scaled));
+                    _mm_storeu_ps(to(1), _mm512_extractf32x4_ps::<1>(scaled));
+                    _mm_storeu_ps(to(2), _mm512_extractf32x4_ps::<2>(scaled));
+                    _mm_storeu_ps(to(3), _mm512_extractf32x4_ps::<3>(scaled));
+                }
+            }
         }
 
         /// # Safety
@@ -570,7 +667,14 @@ mod tests {
             state ^= state << 17;
             state
         };
-        for (rows, cols) in [(1152, 384), (384, 384), (2304, 384), (384, 1152), (4, 16)] {
+        for (rows, cols) in [
+            (1152, 384),
+            (384, 384),
+            (2304, 384),
+            (384, 1152),
+            (4, 16),
+            (12, 32),
+        ] {
             let mut values: Vec<i8> = (0..rows * cols).map(|_| next() as i8).collect();
             let mut x: Vec<i8> = (0..4 * cols).map(|_| next() as i8).collect();
             // Worst case for 16-bit intermediates: every product is (-128) * (-128).
@@ -605,11 +709,6 @@ mod tests {
                     // SAFETY: the CPU supports AVX2 (checked above).
                     let avx2 = unsafe { host::x86::block_sums_avx2(block, &x, cols) };
                     assert_eq!(avx2, portable, "avx2 {rows}x{cols}");
-                }
-                if host::x86::has_vnni() {
-                    // SAFETY: the CPU supports what it needs (checked above).
-                    let vnni = unsafe { host::x86::block_sums_vnni(block, &x, cols) };
-                    assert_eq!(vnni, portable, "vnni {rows}x{cols}");
                 }
             }
             #[cfg(target_arch = "aarch64")]

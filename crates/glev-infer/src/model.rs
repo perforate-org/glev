@@ -666,7 +666,7 @@ impl Model {
             head_dim: cfg.head_dim,
             ffn: cfg.ffn,
             eps: cfg.hidden_eps,
-            activation: Activation::GeluTanh,
+            activation: Activation::GeluLibmTanh,
         };
         for (index, layer) in self.layers.iter().enumerate() {
             let weights = LayerWeights {
