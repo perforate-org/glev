@@ -19,6 +19,8 @@ pub mod layer;
 pub mod math;
 pub mod model;
 pub mod pack;
+pub mod ranking;
+pub mod stack;
 #[cfg(feature = "tokenizer")]
 pub mod text;
 pub mod tiled_gemv;

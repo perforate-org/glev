@@ -1,9 +1,11 @@
-//! Text entry point for [`EmbeddingModel`]: the model's own Hugging Face tokenizer (with its
-//! post-processor, so `<bos>`/`<eos>` are added exactly as sentence-transformers adds them).
+//! Text entry points for [`EmbeddingModel`] and [`RankingModel`]: the model's own Hugging Face
+//! tokenizer (with its post-processor, so `<bos>`/`<eos>` are added exactly as
+//! sentence-transformers adds them).
 
-use tokenizers::Tokenizer;
+use tokenizers::{Tokenizer, TruncationParams, TruncationStrategy};
 
 use crate::embedding::EmbeddingModel;
+use crate::ranking::RankingModel;
 
 pub struct TextEmbedder {
     tokenizer: Tokenizer,
@@ -38,6 +40,47 @@ impl TextEmbedder {
     }
 
     pub fn model(&self) -> &EmbeddingModel {
+        &self.model
+    }
+}
+
+/// Scores how well a passage answers a query.
+pub struct TextRanker {
+    tokenizer: Tokenizer,
+    model: RankingModel,
+}
+
+impl TextRanker {
+    /// `tokenizer_json` is the model's `tokenizer.json`.
+    pub fn new(tokenizer_json: &[u8], model: RankingModel) -> Result<Self, String> {
+        let mut tokenizer =
+            Tokenizer::from_bytes(tokenizer_json).map_err(|error| format!("tokenizer: {error}"))?;
+        tokenizer
+            .with_truncation(Some(TruncationParams {
+                max_length: model.config().max_tokens,
+                strategy: TruncationStrategy::LongestFirst,
+                ..TruncationParams::default()
+            }))
+            .map_err(|error| format!("tokenizer: {error}"))?;
+        tokenizer.with_padding(None);
+        Ok(Self { tokenizer, model })
+    }
+
+    /// Token ids of the pair, special tokens included; the longer of the two is cut when the model
+    /// does not take them whole.
+    pub fn tokenize(&self, query: &str, passage: &str) -> Result<Vec<u32>, String> {
+        self.tokenizer
+            .encode((query, passage), true)
+            .map(|encoding| encoding.get_ids().to_vec())
+            .map_err(|error| format!("tokenize: {error}"))
+    }
+
+    /// The model's logit for `passage` as an answer to `query` (see [`RankingModel::score_ids`]).
+    pub fn score(&self, query: &str, passage: &str) -> Result<f32, String> {
+        self.model.score_ids(&self.tokenize(query, passage)?)
+    }
+
+    pub fn model(&self) -> &RankingModel {
         &self.model
     }
 }

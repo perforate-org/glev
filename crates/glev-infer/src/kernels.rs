@@ -22,12 +22,87 @@ pub fn row_scales(weights: &[f32], rows: usize, cols: usize) -> (Vec<i8>, Vec<f3
 /// Quantize one activation row to INT8; returns the row scale.
 #[inline]
 pub fn quantize_row(values: &[f32], out: &mut [i8]) -> f32 {
-    let max_abs = values.iter().fold(0f32, |acc, value| acc.max(value.abs()));
-    let scale = (max_abs / 127.0).max(1e-8);
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: the CPU supports AVX2 (checked above).
+        return unsafe { quantize_row_avx2(values, out) };
+    }
+    quantize_row_body(values, out)
+}
+
+/// [`quantize_row_body`] with AVX2, thirty-two values at a time and to the same bits.
+///
+/// # Safety
+/// The CPU supports AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn quantize_row_avx2(values: &[f32], out: &mut [i8]) -> f32 {
+    use std::arch::x86_64::*;
+    let scale = row_scale(values);
+    let by = _mm256_set1_ps(scale);
+    let half = _mm256_set1_ps(0.5);
+    // `rounded` of eight values over the scale, which are within -127 to 127 or NaN.
+    let rounded8 = |values: &[f32; 8]| {
+        // SAFETY: eight readable floats.
+        let value = _mm256_div_ps(unsafe { _mm256_loadu_ps(values.as_ptr()) }, by);
+        let whole = _mm256_cvttps_epi32(value);
+        let rest = _mm256_sub_ps(value, _mm256_cvtepi32_ps(whole));
+        // A comparison that holds is -1.
+        let up = _mm256_castps_si256(_mm256_cmp_ps::<_CMP_GE_OQ>(rest, half));
+        let down = _mm256_cmp_ps::<_CMP_LE_OQ>(rest, _mm256_sub_ps(_mm256_setzero_ps(), half));
+        let whole = _mm256_sub_epi32(whole, up);
+        let whole = _mm256_add_epi32(whole, _mm256_castps_si256(down));
+        let number = _mm256_castps_si256(_mm256_cmp_ps::<_CMP_ORD_Q>(value, value));
+        _mm256_and_si256(whole, number)
+    };
+    let (out_chunks, out_rest) = out.as_chunks_mut::<32>();
+    let (chunks, rest) = values.as_chunks::<32>();
+    for (out, chunk) in out_chunks.iter_mut().zip(chunks) {
+        let [a, b, c, d] = chunk.as_chunks::<8>().0 else {
+            continue;
+        };
+        let low = _mm256_packs_epi32(rounded8(a), rounded8(b));
+        let high = _mm256_packs_epi32(rounded8(c), rounded8(d));
+        // Packing works within each half of a vector: this puts the fours back in order.
+        let order = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+        let bytes = _mm256_permutevar8x32_epi32(_mm256_packs_epi16(low, high), order);
+        // SAFETY: thirty-two writable bytes.
+        unsafe { _mm256_storeu_si256(out.as_mut_ptr().cast(), bytes) };
+    }
+    for (slot, value) in out_rest.iter_mut().zip(rest) {
+        *slot = rounded(value / scale);
+    }
+    scale
+}
+
+#[inline(always)]
+fn quantize_row_body(values: &[f32], out: &mut [i8]) -> f32 {
+    let scale = row_scale(values);
     for (slot, value) in out.iter_mut().zip(values) {
         *slot = rounded(value / scale);
     }
     scale
+}
+
+/// What an INT8 step of a row of `values` is worth.
+#[inline(always)]
+fn row_scale(values: &[f32]) -> f32 {
+    (max_abs(values) / 127.0).max(1e-8)
+}
+
+/// The largest magnitude in `values`, NaN aside; 0 when there is none. Sixteen lanes keep their own,
+/// so that the loop becomes vectors.
+#[inline(always)]
+fn max_abs(values: &[f32]) -> f32 {
+    let larger = |max: f32, value: f32| if value.abs() > max { value.abs() } else { max };
+    let (chunks, rest) = values.as_chunks::<16>();
+    let mut lanes = [0f32; 16];
+    for chunk in chunks {
+        for (lane, value) in lanes.iter_mut().zip(chunk) {
+            *lane = larger(*lane, *value);
+        }
+    }
+    lanes.iter().chain(rest).copied().fold(0f32, larger)
 }
 
 /// `value.round()` within -127 to 127, without `round`'s call into the math library on targets
@@ -43,7 +118,49 @@ fn rounded(value: f32) -> i8 {
 
 #[cfg(test)]
 mod rounded_tests {
-    use super::rounded;
+    use super::{max_abs, quantize_row, quantize_row_body, rounded};
+
+    /// Rows whose steps end in every fraction, halves above all, and rows of odd values.
+    #[test]
+    fn quantize_row_gives_the_bits_of_its_portable_loop() {
+        let check = |values: &[f32]| {
+            let (mut row, mut portable) = (vec![1i8; values.len()], vec![2i8; values.len()]);
+            let scale = quantize_row(values, &mut row);
+            let expected = quantize_row_body(values, &mut portable);
+            assert_eq!(scale.to_bits(), expected.to_bits(), "{values:?}");
+            assert_eq!(row, portable, "{values:?}");
+        };
+        for len in [0, 1, 31, 32, 33, 384, 1152] {
+            for step in [0.25f32, 0.1, 1.0 / 3.0] {
+                let ramp: Vec<f32> = (0..len)
+                    .map(|at| (at as f32 * step) % 254.0 - 127.0)
+                    .collect();
+                check(&ramp);
+                let below: Vec<f32> = ramp.iter().map(|value| value.next_down()).collect();
+                check(&below);
+            }
+        }
+        for odd in [f32::NAN, f32::INFINITY, -0.0, 1e-30, 3e38] {
+            let mut values = [1.5f32; 40];
+            values[3] = odd;
+            values[37] = -odd;
+            check(&values);
+            check(&[odd; 40]);
+        }
+    }
+
+    #[test]
+    fn max_abs_finds_the_largest_wherever_it_lies() {
+        for len in [0, 1, 15, 16, 17, 40] {
+            for at in 0..len {
+                let mut values = vec![0.5f32; len];
+                values[at] = -3.0;
+                values[(at + 1) % len] = if len > 1 { f32::NAN } else { -3.0 };
+                assert_eq!(max_abs(&values), 3.0, "{at} of {len}");
+            }
+            assert_eq!(max_abs(&vec![f32::NAN; len]), 0.0);
+        }
+    }
 
     #[test]
     fn rounded_is_round_clamped() {
@@ -222,6 +339,35 @@ pub fn layer_norm(row: &mut [f32], weight: &[f32], eps: f32) {
 pub fn gelu(value: f32) -> f32 {
     let c = (2.0 / std::f32::consts::PI).sqrt();
     0.5 * value * (1.0 + crate::math::tanh(c * (value + 0.044715 * value * value * value)))
+}
+
+/// [`gelu`] with [`tanh`], which the compiler vectorizes: about 1e-7 from it, not the same bits.
+#[inline(always)]
+pub fn gelu_tanh(value: f32) -> f32 {
+    // sqrt(2 / pi)
+    const C: f32 = std::f32::consts::FRAC_2_SQRT_PI * std::f32::consts::FRAC_1_SQRT_2;
+    0.5 * value * (1.0 + tanh(C * (value + 0.044715 * value * value * value)))
+}
+
+/// Hyperbolic tangent in f32 arithmetic: the rational approximation Eigen and XLA use for f32, as
+/// [`erf`] is, on `x` clamped to where the exact value rounds to 1. Branch-free plain arithmetic,
+/// so it vectorizes and every target computes the same bits.
+#[inline(always)]
+fn tanh(value: f32) -> f32 {
+    let x = value.clamp(-7.905_331_6, 7.905_331_6);
+    let x2 = x * x;
+    let mut p = -2.760_768_5e-16f32;
+    p = p * x2 + 2.000_188e-13;
+    p = p * x2 + -8.604_672e-11;
+    p = p * x2 + 5.122_297e-8;
+    p = p * x2 + 1.485_722_4e-5;
+    p = p * x2 + 6.372_619e-4;
+    p = p * x2 + 4.893_524_6e-3;
+    let mut q = 1.198_258_4e-6f32;
+    q = q * x2 + 1.185_347_1e-4;
+    q = q * x2 + 2.268_434_6e-3;
+    q = q * x2 + 4.893_525e-3;
+    x * p / q
 }
 
 /// Exact GELU, `x * Phi(x)` with the error function (PyTorch's default `nn.GELU()`).
@@ -988,5 +1134,24 @@ mod erf_tests {
         assert_eq!(erf(100.0), erf(4.0));
         assert!(erf(f32::NAN).is_nan());
         eprintln!("erf max |error| {worst:e}");
+    }
+}
+
+#[cfg(test)]
+mod tanh_tests {
+    use super::{gelu, gelu_tanh, tanh};
+
+    #[test]
+    fn tanh_and_its_gelu_match_libm_to_f32_precision() {
+        let mut worst = (0.0f32, 0.0f32);
+        for step in -40_000..=40_000 {
+            let x = step as f32 / 2_000.0;
+            worst.0 = worst.0.max((tanh(x) - crate::math::tanh(x)).abs());
+            worst.1 = worst
+                .1
+                .max((gelu_tanh(x) - gelu(x)).abs() / x.abs().max(1.0));
+        }
+        assert!(worst.0 < 4e-7, "tanh is {} off", worst.0);
+        assert!(worst.1 < 4e-7, "gelu_tanh is {} off", worst.1);
     }
 }

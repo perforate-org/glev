@@ -1,0 +1,328 @@
+//! A ModernBERT encoder read from a weight pack, up to its final token vectors: the token table
+//! with its LayerNorm, the layers and the final norm. An embedding model
+//! ([`crate::embedding::EmbeddingModel`]) pools the vectors into one, a ranking model
+//! ([`crate::ranking::RankingModel`]) reads a score from them.
+//!
+//! The packs are written by `examples/export_embedding_pack.rs`. Layer projections are per-row
+//! symmetric INT8 (or F32 for a fidelity reference); the token table is INT8, INT4 or F32.
+
+use serde::Deserialize;
+
+use crate::encoder::{Activation, LayerSpec, LayerWeights, Projection, Rope, run_layer};
+use crate::kernels::layer_norm;
+use crate::pack::{Pack, Tensor};
+
+const DTYPE_F32: u8 = 0;
+const DTYPE_INT8: u8 = 1;
+const DTYPE_INT4: u8 = 3;
+
+/// The encoder's part of a pack's `__config__`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct StackConfig {
+    pub hidden: usize,
+    pub ffn: usize,
+    pub heads: usize,
+    pub head_dim: usize,
+    pub layers: usize,
+    /// Per layer: `"full_attention"` or `"sliding_attention"`.
+    pub layer_types: Vec<String>,
+    pub norm_eps: f32,
+    pub global_rope_theta: f32,
+    pub local_rope_theta: f32,
+    /// Sliding layers attend to keys at distance `<= sliding_window` (half of ModernBERT's
+    /// `local_attention`).
+    pub sliding_window: usize,
+    /// `"gelu"` (exact) or `"gelu_tanh"`.
+    pub activation: String,
+    pub vocab: usize,
+    /// Longest accepted input in tokens (the model's position limit).
+    pub max_tokens: usize,
+    pub bos_token_id: u32,
+    pub eos_token_id: u32,
+    pub pad_token_id: u32,
+}
+
+/// The token embedding table in whichever precision the pack stores.
+enum TokenTable {
+    F32(Vec<f32>),
+    /// Row-major INT8 bytes with one F32 scale per row.
+    Int8 {
+        data: Vec<u8>,
+        scales: Vec<f32>,
+    },
+    /// Two signed nibbles per byte (low nibble first) with one F32 scale per row.
+    Int4 {
+        data: Vec<u8>,
+        scales: Vec<f32>,
+    },
+}
+
+impl TokenTable {
+    /// Dequantizes row `row` into `out` (`hidden` values). `row` is checked by the caller.
+    fn row_into(&self, row: usize, out: &mut [f32]) {
+        let hidden = out.len();
+        match self {
+            Self::F32(data) => out.copy_from_slice(&data[row * hidden..(row + 1) * hidden]),
+            Self::Int8 { data, scales } => {
+                let scale = scales[row];
+                for (slot, byte) in out.iter_mut().zip(&data[row * hidden..(row + 1) * hidden]) {
+                    *slot = f32::from(*byte as i8) * scale;
+                }
+            }
+            Self::Int4 { data, scales } => {
+                let scale = scales[row];
+                let bytes = &data[row * hidden / 2..(row + 1) * hidden / 2];
+                for (pair, byte) in out.as_chunks_mut::<2>().0.iter_mut().zip(bytes) {
+                    // Sign-extend each nibble: move it to the top of an i8, then shift back.
+                    pair[0] = f32::from(((byte << 4) as i8) >> 4) * scale;
+                    pair[1] = f32::from((*byte as i8) >> 4) * scale;
+                }
+            }
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        match self {
+            Self::F32(data) => data.len() * 4,
+            Self::Int8 { data, scales } | Self::Int4 { data, scales } => {
+                data.len() + scales.len() * 4
+            }
+        }
+    }
+}
+
+struct Layer {
+    attn_norm: Option<Vec<f32>>,
+    mlp_norm: Vec<f32>,
+    projections: [Projection; 4],
+    sliding: bool,
+}
+
+/// A loaded encoder.
+pub struct Stack {
+    cfg: StackConfig,
+    spec: LayerSpec,
+    table: TokenTable,
+    emb_norm: Vec<f32>,
+    layers: Vec<Layer>,
+    final_norm: Vec<f32>,
+}
+
+fn take(pack: &mut Pack, name: &str) -> Result<Tensor, String> {
+    pack.tensors
+        .remove(name)
+        .ok_or_else(|| format!("pack has no {name}"))
+}
+
+pub(crate) fn take_vector(pack: &mut Pack, name: &str, len: usize) -> Result<Vec<f32>, String> {
+    let values = take(pack, name)?
+        .f32()
+        .ok_or_else(|| format!("{name}: expected F32"))?;
+    if values.len() != len {
+        return Err(format!(
+            "{name}: expected {len} values, found {}",
+            values.len()
+        ));
+    }
+    Ok(values)
+}
+
+fn take_projection(
+    pack: &mut Pack,
+    name: &str,
+    rows: usize,
+    cols: usize,
+) -> Result<Projection, String> {
+    let tensor = take(pack, name)?;
+    if tensor.shape != [rows, cols] {
+        return Err(format!(
+            "{name}: expected shape [{rows}, {cols}], found {:?}",
+            tensor.shape
+        ));
+    }
+    match tensor.dtype {
+        DTYPE_INT8 => {
+            let (values, scales) = tensor.i8().ok_or_else(|| format!("{name}: not INT8"))?;
+            if values.len() != rows * cols || scales.len() != rows {
+                return Err(format!("{name}: INT8 payload does not match its shape"));
+            }
+            Ok(Projection::int8(values, scales, rows, cols))
+        }
+        DTYPE_F32 => {
+            let weights = tensor.f32().ok_or_else(|| format!("{name}: not F32"))?;
+            if weights.len() != rows * cols {
+                return Err(format!("{name}: F32 payload does not match its shape"));
+            }
+            Ok(Projection::F32 {
+                rows,
+                cols,
+                weights,
+            })
+        }
+        other => Err(format!("{name}: unsupported projection dtype {other}")),
+    }
+}
+
+fn take_table(pack: &mut Pack, vocab: usize, hidden: usize) -> Result<TokenTable, String> {
+    let name = "encoder.embeddings.tok_embeddings.weight";
+    let tensor = take(pack, name)?;
+    if tensor.shape != [vocab, hidden] {
+        return Err(format!(
+            "{name}: expected shape [{vocab}, {hidden}], found {:?}",
+            tensor.shape
+        ));
+    }
+    let table = match tensor.dtype {
+        DTYPE_F32 => TokenTable::F32(tensor.f32().ok_or_else(|| format!("{name}: not F32"))?),
+        DTYPE_INT8 => TokenTable::Int8 {
+            data: tensor.data,
+            scales: tensor.scales,
+        },
+        DTYPE_INT4 if hidden.is_multiple_of(2) => TokenTable::Int4 {
+            data: tensor.data,
+            scales: tensor.scales,
+        },
+        other => return Err(format!("{name}: unsupported table dtype {other}")),
+    };
+    let (values, scale_count) = match &table {
+        TokenTable::F32(data) => (data.len(), vocab),
+        TokenTable::Int8 { data, scales } => (data.len(), scales.len()),
+        TokenTable::Int4 { data, scales } => (data.len() * 2, scales.len()),
+    };
+    if values != vocab * hidden || scale_count != vocab {
+        return Err(format!("{name}: payload does not match its shape"));
+    }
+    Ok(table)
+}
+
+/// The activation that transformers names `name`.
+pub(crate) fn activation(name: &str) -> Result<Activation, String> {
+    match name {
+        "gelu" => Ok(Activation::GeluErf),
+        "gelu_tanh" | "gelu_pytorch_tanh" => Ok(Activation::GeluTanh),
+        other => Err(format!("config: unsupported activation {other}")),
+    }
+}
+
+impl Stack {
+    /// Builds the encoder `cfg` describes, moving its tensors out of `pack`.
+    pub fn from_pack(pack: &mut Pack, cfg: StackConfig) -> Result<Self, String> {
+        if cfg.heads * cfg.head_dim != cfg.hidden || !cfg.head_dim.is_multiple_of(2) {
+            return Err("config: heads * head_dim must equal hidden, head_dim even".into());
+        }
+        if cfg.layer_types.len() != cfg.layers {
+            return Err("config: layer_types must list every layer".into());
+        }
+        let activation = activation(&cfg.activation)?;
+        let (hidden, ffn) = (cfg.hidden, cfg.ffn);
+        let mut layers = Vec::with_capacity(cfg.layers);
+        for (index, kind) in cfg.layer_types.iter().enumerate() {
+            let base = format!("encoder.layers.{index}");
+            let sliding = match kind.as_str() {
+                "sliding_attention" => true,
+                "full_attention" => false,
+                other => return Err(format!("config: unknown layer type {other}")),
+            };
+            // ModernBERT layer 0 uses nn.Identity for the pre-attention norm.
+            let attn_norm = if index == 0 {
+                None
+            } else {
+                Some(take_vector(
+                    pack,
+                    &format!("{base}.attn_norm.weight"),
+                    hidden,
+                )?)
+            };
+            let mlp_norm = take_vector(pack, &format!("{base}.mlp_norm.weight"), hidden)?;
+            let projections = [
+                take_projection(
+                    pack,
+                    &format!("{base}.attn.Wqkv.weight"),
+                    3 * hidden,
+                    hidden,
+                )?,
+                take_projection(pack, &format!("{base}.attn.Wo.weight"), hidden, hidden)?,
+                take_projection(pack, &format!("{base}.mlp.Wi.weight"), 2 * ffn, hidden)?,
+                take_projection(pack, &format!("{base}.mlp.Wo.weight"), hidden, ffn)?,
+            ];
+            layers.push(Layer {
+                attn_norm,
+                mlp_norm,
+                projections,
+                sliding,
+            });
+        }
+        let table = take_table(pack, cfg.vocab, hidden)?;
+        let emb_norm = take_vector(pack, "encoder.embeddings.norm.weight", hidden)?;
+        let final_norm = take_vector(pack, "encoder.final_norm.weight", hidden)?;
+        let spec = LayerSpec {
+            hidden,
+            heads: cfg.heads,
+            head_dim: cfg.head_dim,
+            ffn,
+            eps: cfg.norm_eps,
+            activation,
+        };
+        Ok(Self {
+            cfg,
+            spec,
+            table,
+            emb_norm,
+            layers,
+            final_norm,
+        })
+    }
+
+    pub fn config(&self) -> &StackConfig {
+        &self.cfg
+    }
+
+    /// Bytes held by the token table (the dominant part of the model's heap).
+    pub fn table_bytes(&self) -> usize {
+        self.table.bytes()
+    }
+
+    /// The final token vectors of one tokenized text (`ids.len() x hidden`, row-major, after the
+    /// final norm). The ids include the special tokens, e.g. `<bos> ... <eos>`.
+    pub fn token_vectors(&self, ids: &[u32]) -> Result<Vec<f32>, String> {
+        let hidden = self.cfg.hidden;
+        let seq = ids.len();
+        if seq == 0 {
+            return Err("no tokens".into());
+        }
+        if seq > self.cfg.max_tokens {
+            return Err(format!(
+                "{seq} tokens exceed the limit of {}",
+                self.cfg.max_tokens
+            ));
+        }
+        if let Some(id) = ids.iter().find(|id| **id as usize >= self.cfg.vocab) {
+            return Err(format!("token id {id} is outside the vocabulary"));
+        }
+        let mut x = vec![0.0f32; seq * hidden];
+        for (row, id) in x.chunks_exact_mut(hidden).zip(ids) {
+            self.table.row_into(*id as usize, row);
+            layer_norm(row, &self.emb_norm, self.cfg.norm_eps);
+        }
+        let global = Rope::new(seq, self.cfg.head_dim, self.cfg.global_rope_theta);
+        let local = (self.cfg.local_rope_theta != self.cfg.global_rope_theta)
+            .then(|| Rope::new(seq, self.cfg.head_dim, self.cfg.local_rope_theta));
+        for layer in &self.layers {
+            let weights = LayerWeights {
+                attn_norm: layer.attn_norm.as_deref(),
+                mlp_norm: &layer.mlp_norm,
+                projections: &layer.projections,
+                window: layer.sliding.then_some(self.cfg.sliding_window),
+            };
+            let rope = match (&local, layer.sliding) {
+                (Some(local), true) => local,
+                _ => &global,
+            };
+            run_layer(&self.spec, &weights, &mut x, seq, rope);
+        }
+        for row in x.chunks_exact_mut(hidden) {
+            layer_norm(row, &self.final_norm, self.cfg.norm_eps);
+        }
+        Ok(x)
+    }
+}

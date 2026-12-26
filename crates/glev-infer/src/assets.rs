@@ -1,5 +1,5 @@
-//! The byte image that carries an embedding model into a canister: the model's `tokenizer.json`
-//! and its pack behind one header. Canisters keep it in stable memory and load it once at install
+//! The byte image that carries an embedding or a ranking model into a canister: the model's
+//! `tokenizer.json` and its pack, which names its kind, behind one header. Canisters keep it in stable memory and load it once at install
 //! or upgrade; the canbench and its asset writer use the same image.
 //!
 //! Layout (little endian): `GLEVEMB1`, u64 tokenizer length, u64 pack length, the tokenizer JSON,
@@ -111,6 +111,17 @@ pub fn image(tokenizer_json: &[u8], pack: &[u8]) -> Option<Vec<u8>> {
 pub fn load(tokenizer_json: &[u8], pack: &[u8]) -> Result<crate::text::TextEmbedder, String> {
     let model = crate::embedding::EmbeddingModel::from_pack(crate::pack::Pack::parse(pack)?)?;
     crate::text::TextEmbedder::new(tokenizer_json, model)
+}
+
+/// Builds the text ranker an image describes, from its two parts.
+///
+/// # Errors
+///
+/// The pack or the tokenizer does not parse, or the pack is not a ranking model.
+#[cfg(feature = "tokenizer")]
+pub fn load_ranker(tokenizer_json: &[u8], pack: &[u8]) -> Result<crate::text::TextRanker, String> {
+    let model = crate::ranking::RankingModel::from_pack(crate::pack::Pack::parse(pack)?)?;
+    crate::text::TextRanker::new(tokenizer_json, model)
 }
 
 #[cfg(test)]

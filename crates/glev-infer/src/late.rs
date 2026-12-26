@@ -21,8 +21,8 @@
 
 use serde::Deserialize;
 
-use crate::embedding::take_vector;
 use crate::pack::Pack;
+use crate::stack::take_vector;
 
 /// Bits per residual dimension; the only width this format stores.
 const BITS: usize = 2;
