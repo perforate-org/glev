@@ -25,9 +25,50 @@ pub fn quantize_row(values: &[f32], out: &mut [i8]) -> f32 {
     let max_abs = values.iter().fold(0f32, |acc, value| acc.max(value.abs()));
     let scale = (max_abs / 127.0).max(1e-8);
     for (slot, value) in out.iter_mut().zip(values) {
-        *slot = (value / scale).round().clamp(-127.0, 127.0) as i8;
+        *slot = rounded(value / scale);
     }
     scale
+}
+
+/// `value.round()` within -127 to 127, without `round`'s call into the math library on targets
+/// that have no such instruction, so that a loop of it becomes vectors. 0 for NaN.
+#[inline(always)]
+fn rounded(value: f32) -> i8 {
+    let whole = value as i32;
+    // Exact: both are within a factor of two of each other, or `whole` is 0.
+    let rest = value - whole as f32;
+    let away = i32::from(rest >= 0.5) - i32::from(rest <= -0.5);
+    whole.saturating_add(away).clamp(-127, 127) as i8
+}
+
+#[cfg(test)]
+mod rounded_tests {
+    use super::rounded;
+
+    #[test]
+    fn rounded_is_round_clamped() {
+        let expected = |value: f32| value.round().clamp(-127.0, 127.0) as i8;
+        let around = |value: f32| [value.next_down(), value, value.next_up()];
+        for half in -300..=300 {
+            for value in around(half as f32 / 2.0) {
+                assert_eq!(rounded(value), expected(value), "{value:e}");
+            }
+        }
+        for step in -140_000..=140_000 {
+            let value = step as f32 / 1_000.0;
+            assert_eq!(rounded(value), expected(value), "{value:e}");
+        }
+        for value in [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MAX,
+            f32::MIN,
+            -0.0,
+        ] {
+            assert_eq!(rounded(value), expected(value), "{value:e}");
+        }
+    }
 }
 
 /// Scalar INT8 dot product (i32 accumulator; 768-term products stay far below i32).

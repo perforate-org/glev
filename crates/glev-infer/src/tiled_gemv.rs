@@ -35,8 +35,9 @@ pub fn gemv4(
 
 /// Host (non-wasm) version of the tiled reference, so native evaluation and client-side document
 /// embedding over large corpora are practical. Integer accumulation makes every variant
-/// bit-identical to the reference whatever the summation order: x86-64 uses `pmaddwd` (AVX2 when
-/// the CPU has it, otherwise SSE2, which every x86-64 CPU has), aarch64 NEON widening multiplies,
+/// bit-identical to the reference whatever the summation order: x86-64 uses the byte dot products
+/// of AVX-512 VNNI when the CPU has them, otherwise `pmaddwd` (AVX2 when the CPU has it, otherwise
+/// SSE2, which every x86-64 CPU has), aarch64 NEON widening multiplies,
 /// and other hosts a loop the compiler vectorizes.
 #[cfg(not(target_arch = "wasm32"))]
 fn gemv4_host(
@@ -76,6 +77,10 @@ mod host {
     pub(super) fn block_sums(weights: &[i8], x: &[i8], cols: usize) -> [[i32; 4]; 4] {
         #[cfg(target_arch = "x86_64")]
         {
+            if x86::has_vnni() {
+                // SAFETY: the CPU supports them (checked above); `gemv4_host` checked the lengths.
+                return unsafe { x86::block_sums_vnni(weights, x, cols) };
+            }
             if std::arch::is_x86_feature_detected!("avx2") {
                 // SAFETY: the CPU supports AVX2 (checked above); `gemv4_host` checked the lengths.
                 return unsafe { x86::block_sums_avx2(weights, x, cols) };
@@ -117,7 +122,7 @@ mod host {
     }
 
     #[cfg(target_arch = "x86_64")]
-    mod x86 {
+    pub(super) mod x86 {
         use std::arch::x86_64::*;
 
         /// Sign-extends the 16 bytes at `ptr` to two vectors of eight i16 (SSE2 only).
@@ -146,7 +151,7 @@ mod host {
 
         /// # Safety
         /// `weights` holds `cols / 16 * 64` bytes and `x` holds `4 * cols` bytes.
-        pub(super) unsafe fn block_sums_sse2(
+        pub(in super::super) unsafe fn block_sums_sse2(
             weights: &[i8],
             x: &[i8],
             cols: usize,
@@ -185,11 +190,62 @@ mod host {
             sums
         }
 
+        /// Whether the CPU has what [`block_sums_vnni`] needs.
+        #[inline]
+        pub(in super::super) fn has_vnni() -> bool {
+            std::arch::is_x86_feature_detected!("avx512f")
+                && std::arch::is_x86_feature_detected!("avx512vnni")
+        }
+
+        /// The block sums with `vpdpbusd`: one instruction multiplies a chunk's 4 x 16 weights by
+        /// one token's sixteen activations and adds the products of each row into its four i32
+        /// lanes. It takes one side unsigned, so the activations go in as `x + 128`, and 128 times
+        /// each row's weights, summed the same way, comes off at the end.
+        ///
+        /// # Safety
+        /// The CPU supports AVX-512F and AVX-512 VNNI, `weights` holds `cols / 16 * 64` bytes and
+        /// `x` holds `4 * cols` bytes.
+        #[target_feature(enable = "avx512f,avx512vnni")]
+        pub(in super::super) unsafe fn block_sums_vnni(
+            weights: &[i8],
+            x: &[i8],
+            cols: usize,
+        ) -> [[i32; 4]; 4] {
+            let bias = _mm512_set1_epi8(i8::MIN);
+            let mut acc = [_mm512_setzero_si512(); 4];
+            let mut excess = _mm512_setzero_si512();
+            // SAFETY: every load reads 64 bytes inside `weights` or 16 inside `x` (caller's
+            // lengths).
+            unsafe {
+                for chunk in 0..cols / 16 {
+                    let w = _mm512_loadu_si512(weights.as_ptr().add(chunk * 64).cast());
+                    excess = _mm512_dpbusd_epi32(excess, bias, w);
+                    for (token, acc) in acc.iter_mut().enumerate() {
+                        let xs = _mm_loadu_si128(x.as_ptr().add(token * cols + chunk * 16).cast());
+                        let xs = _mm512_xor_si512(_mm512_broadcast_i32x4(xs), bias);
+                        *acc = _mm512_dpbusd_epi32(*acc, xs, w);
+                    }
+                }
+            }
+            let mut sums = [[0i32; 4]; 4];
+            for (sums, acc) in sums.iter_mut().zip(acc) {
+                let mut lanes = [0i32; 16];
+                // SAFETY: `lanes` is 64 writable bytes.
+                unsafe {
+                    _mm512_storeu_si512(lanes.as_mut_ptr().cast(), _mm512_sub_epi32(acc, excess));
+                }
+                for (total, row) in sums.iter_mut().zip(lanes.as_chunks::<4>().0) {
+                    *total = row.iter().sum();
+                }
+            }
+            sums
+        }
+
         /// # Safety
         /// The CPU supports AVX2, `weights` holds `cols / 16 * 64` bytes and `x` holds
         /// `4 * cols` bytes.
         #[target_feature(enable = "avx2")]
-        pub(super) unsafe fn block_sums_avx2(
+        pub(in super::super) unsafe fn block_sums_avx2(
             weights: &[i8],
             x: &[i8],
             cols: usize,
@@ -540,6 +596,22 @@ mod tests {
             let block = &packed[..cols / 16 * 64];
             let portable = host::portable(block, &x, cols);
             assert_eq!(host::block_sums(block, &x, cols), portable, "{rows}x{cols}");
+            #[cfg(target_arch = "x86_64")]
+            {
+                // SAFETY: SSE2 is the x86-64 baseline; the block and `x` have the lengths.
+                let sse2 = unsafe { host::x86::block_sums_sse2(block, &x, cols) };
+                assert_eq!(sse2, portable, "sse2 {rows}x{cols}");
+                if std::arch::is_x86_feature_detected!("avx2") {
+                    // SAFETY: the CPU supports AVX2 (checked above).
+                    let avx2 = unsafe { host::x86::block_sums_avx2(block, &x, cols) };
+                    assert_eq!(avx2, portable, "avx2 {rows}x{cols}");
+                }
+                if host::x86::has_vnni() {
+                    // SAFETY: the CPU supports what it needs (checked above).
+                    let vnni = unsafe { host::x86::block_sums_vnni(block, &x, cols) };
+                    assert_eq!(vnni, portable, "vnni {rows}x{cols}");
+                }
+            }
             #[cfg(target_arch = "aarch64")]
             {
                 // SAFETY: NEON is the aarch64 baseline; the block and `x` have the lengths.
