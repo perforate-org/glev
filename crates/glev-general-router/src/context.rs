@@ -53,7 +53,7 @@ pub struct EdgeSpec {
 }
 
 /// The graph the operations act on. A store with no graph schema, such as a key-value
-/// namespace whose procedures are the operations, routes with no labels: the schema only adds
+/// space whose procedures are the operations, routes with no labels: the schema only adds
 /// the overlap between the question and its names to the features.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphSchema {
