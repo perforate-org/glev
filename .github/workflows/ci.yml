@@ -6,13 +6,18 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
@@ -28,3 +33,27 @@ jobs:
 
       - name: Build the wasm runtime with the C kernels
         run: cargo build -p glev-infer --features c-kernel --target wasm32-unknown-unknown --release
+
+  # Oleaph keeps the workflow, for all our repositories.
+  signed-off:
+    name: sign-off of outside commits
+    if: github.event_name == 'pull_request'
+    uses: perforate-org/oleaph/.github/workflows/signed-off.yml@main
+
+  # The one check that the rules of `main` name, whatever jobs there are.
+  all:
+    name: all checks
+    if: always()
+    needs:
+      - test
+      - signed-off
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          [ "$FAILED" = false ]

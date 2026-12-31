@@ -18,10 +18,14 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Resolve the tag
-        run: echo "TAG=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_ENV"
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: echo "TAG=$TAG_NAME" >> "$GITHUB_ENV"
 
       - name: Verify the release assets against the checked-in manifest
         run: |
