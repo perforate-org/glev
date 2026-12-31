@@ -35,3 +35,11 @@ cargo build -p glev-infer --features c-kernel --target wasm32-unknown-unknown --
 ```
 
 The `c-kernel` feature requires `clang` with a wasm32 target.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE); [`NOTICE`](NOTICE) names what is derived from others.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+the work by you, as defined in the Apache-2.0 license, shall be licensed as above, without any
+additional terms or conditions. [`CONTRIBUTING.md`](CONTRIBUTING.md) says more.
